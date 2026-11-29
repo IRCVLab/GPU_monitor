@@ -104,9 +104,9 @@ class FakeSynology:
             uid, gid, mode = self.modes.pop(argv[3])
             self.stat["keys"] = {"uid": uid, "gid": int(gid), "mode": int(mode, 8), "dir": False}
             return ok()
-        if argv[:2] == ["chmod", "go-w"]:
+        if argv[0] == "chmod":
             label = "home" if argv[2] == HOME else "ssh"
-            self.stat[label]["mode"] &= ~0o022
+            self.stat[label]["mode"] = int(argv[1], 8)
             return ok()
         if argv[0] == "readlink":
             return ok(f"releases/{self.current}\n") if self.current else tool.Reply(1, b"", b"")
@@ -127,7 +127,7 @@ class FakeSynology:
             params = dict(arg.split("=", 1) for arg in argv[2:])
             assert params["api"] == "SYNO.Core.TaskScheduler" and params["method"] == "create"
             assert json.loads(params["extra"])["script"] == tool.TASK_COMMAND
-            assert json.loads(params["schedule"])["repeat_min"] == 5 and json.loads(params["owner"]) == "root"
+            assert json.loads(params["schedule"])["repeat_min"] == 5 and json.loads(params["schedule"])["repeat_date"] == 1001 and json.loads(params["owner"]) == "root"
             self.tasks[max(self.tasks) + 1] = json.loads(params["name"])
             return ok('{"data":{"id":7},"success":true}')
         if argv[:2] == [tool.SYNOSCHEDTASK, "--del"]:
@@ -248,11 +248,13 @@ class BootstrapSynologyTest(unittest.TestCase):
         self.assertFalse([argv for argv in self.host.sudo_commands() if argv[0] == "mv"])
         self.assertEqual(list(self.host.tasks.values()), ["DSM auto update"], "no job before the gate path is proven")
 
-    def test_strict_modes_fixes_only_the_write_bits_and_says_so(self):
-        self.host.stat["home"]["mode"] = 0o775
+    def test_strict_modes_sets_plain_home_and_ssh_modes_and_says_so(self):
+        self.host.stat["home"]["mode"] = 0o711
+        self.host.stat["ssh"]["mode"] = 0o711
         self.assertEqual(self.main(), 0, self.output)
-        self.assertIn(["chmod", "go-w", HOME], self.host.sudo_commands())
-        self.assertTrue(any("was 0775" in line for line in self.output))
+        self.assertIn(["chmod", "0755", HOME], self.host.sudo_commands())
+        self.assertIn(["chmod", "0700", HOME + "/.ssh"], self.host.sudo_commands())
+        self.assertTrue(any("was 0711" in line for line in self.output))
         self.host.stat["ssh"]["uid"] = 1030
         self.assertEqual(self.main(), 1)
         self.assertIn("owned by uid 1030", self.output[-1])
