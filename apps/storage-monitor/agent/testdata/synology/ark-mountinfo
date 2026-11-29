@@ -1,0 +1,15 @@
+21 1 9:0 / / rw,noatime shared:1 - ext4 /dev/md0 rw,data=ordered
+22 21 0:5 / /dev rw,nosuid,noexec,relatime shared:2 - devtmpfs devtmpfs rw,size=3982692k,nr_inodes=995673,mode=755
+23 22 0:20 / /dev/pts rw,nosuid,noexec,relatime shared:3 - devpts devpts rw,gid=4,mode=620,ptmxmode=000
+24 22 0:21 / /dev/shm rw,nosuid,nodev,relatime shared:4 - tmpfs tmpfs rw
+25 21 0:4 / /proc rw,nosuid,nodev,noexec,relatime shared:5 - proc proc rw
+26 21 0:22 / /sys rw,nosuid,nodev,noexec,relatime shared:6 - sysfs sysfs rw
+27 21 0:23 / /run rw,nosuid,nodev,relatime shared:7 - tmpfs tmpfs rw,mode=755
+28 21 0:24 / /tmp rw,nosuid,nodev,noexec,relatime shared:8 - tmpfs tmpfs rw
+29 26 0:25 / /sys/fs/cgroup rw,nosuid,nodev,noexec,relatime shared:9 - cgroup2 cgroup2 rw
+30 26 0:7 / /sys/kernel/debug rw,relatime shared:10 - debugfs debugfs rw
+31 26 0:26 / /sys/kernel/config rw,relatime shared:11 - configfs configfs rw
+32 21 0:27 / /proc/bus/usb rw,nosuid,nodev,noexec,relatime shared:12 - usbfs none rw
+40 21 0:34 /@syno /volume1 rw,relatime shared:20 - btrfs /dev/mapper/cachedev_0 rw,space_cache=v2,auto_reclaim_space,metadata_ratio=50,syno_allocator,subvolid=256,subvol=/@syno
+41 40 0:34 /@syno/@docker /volume1/@docker rw,relatime shared:20 - btrfs /dev/mapper/cachedev_0 rw,space_cache=v2,auto_reclaim_space,metadata_ratio=50,syno_allocator,subvolid=256,subvol=/@syno
+42 41 0:34 /@syno/@docker/btrfs /volume1/@docker/btrfs rw,relatime shared:20 - btrfs /dev/mapper/cachedev_0 rw,space_cache=v2,auto_reclaim_space,metadata_ratio=50,syno_allocator,subvolid=256,subvol=/@syno

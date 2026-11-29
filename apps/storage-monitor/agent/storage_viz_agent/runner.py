@@ -73,6 +73,8 @@ def discover(cfg, reader, resolver):
     selection = mount_policy.select_scan_roots(entries, root_directory_paths=
                                               mount_policy.verified_root_directory_paths(entries),
                                               classify=mount_policy.classifier(cfg.host_profile, entries, str(cfg.data_dir)))
+    if cfg.host_profile == "synology":
+        selection = mount_policy.synology_share_roots(selection, entries, str(cfg.data_dir))
     if cfg.volume_media:
         resolver = MediaOverrides(resolver, {e.major_minor: MediaResult(cfg.volume_media[e.mountpoint], "resolved")
                                              for e in entries if e.mountpoint in cfg.volume_media})
