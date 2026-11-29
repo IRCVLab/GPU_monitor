@@ -382,3 +382,22 @@ class SudoersTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BtrfsLockDeviceTest(unittest.TestCase):
+    """On a btrfs subvolume /proc/locks names the superblock device, not the one stat reports."""
+
+    def test_a_lock_listed_under_the_mounts_superblock_device_counts_as_held(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            lock = root / "scan.lock"
+            lock.write_text("")
+            ino = os.stat(str(lock)).st_ino
+            locks = root / "locks"
+            locks.write_text("1: FLOCK  ADVISORY  WRITE 28953 00:22:%d 0 EOF\n" % ino)
+            mountinfo = root / "mountinfo"
+            mountinfo.write_text("42 18 0:34 /@syno %s rw,relatime - btrfs /dev/mapper/cachedev_0 rw\n" % tmp)
+            self.assertTrue(gate.lock_held(lock, locks, mountinfo))
+            mountinfo.write_text("42 18 0:99 /@syno %s rw,relatime - btrfs /dev/mapper/cachedev_0 rw\n" % tmp)
+            self.assertFalse(gate.lock_held(lock, locks, mountinfo))
+            self.assertFalse(gate.lock_held(lock, locks, root / "missing"))
