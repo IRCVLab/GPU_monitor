@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {initialState, reducer} from '../state.js';
+import {initialState, reducer, selectedMount} from '../state.js';
 import {parseUrl} from '../router.js';
 import {removal} from '../removal.js';
 
@@ -137,4 +137,22 @@ test('50 accepted revisions retain only captures referenced by the held details'
   }
   load('fleet',{servers:[]});
   assert.deepEqual(keys(),[]);
+});
+
+test('a volume whose root holds other roots renders each share once, however often it is rebuilt', () => {
+  const share = (name, bytes) => ({kind:'directory', name, bytes, children:[{kind:'file', name:'f', bytes}]});
+  const detail = {mounts:[
+    {volume_id:'v', path:'/volume1/IRCVLab', tree:share('IRCVLab', 40)},
+    {volume_id:'v', path:'/volume1', tree:{kind:'directory', name:'volume1', bytes:2,
+      children:[{kind:'file', name:'top', bytes:2}, {kind:'directory', name:'IRCVLab', bytes:0, children:[]}]}},
+    {volume_id:'v', path:'/volume1/homes', tree:share('homes', 6)},
+  ]};
+  const before = JSON.stringify(detail);
+  for (let render = 0; render < 3; render++) {
+    const volume = selectedMount(detail, {volumeId:'v'}).tree.children[0];
+    assert.equal(volume.name, 'volume1');
+    assert.deepEqual(volume.children.map(n => n.name).sort(), ['IRCVLab', 'homes', 'top']);
+    assert.equal(volume.bytes, 48);
+  }
+  assert.equal(JSON.stringify(detail), before, 'the detail trees are never written');
 });

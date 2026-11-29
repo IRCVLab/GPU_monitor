@@ -13,13 +13,22 @@ export function selectedMount(detail, route) {
   const roots = mounts.filter(m => mountId(m) === id);
   if (roots.length <= 1) return roots[0];
   const tree = {kind:'directory',name:'/',children:[],bytes:0};
-  for (const root of roots) {
+  // Parents first: a root can hold others (Ark's /volume1 holds each share's root). Each root's node is
+  // a copy with its own children array, so nesting never writes into the detail's trees, which this
+  // runs over again on every render.
+  for (const root of [...roots].sort((a,b) => a.path.length - b.path.length)) {
     if (!root.tree) continue;
     let parent = tree;
     const parts = root.path.split('/').filter(Boolean);
     for (const [index,name] of parts.entries()) {
       parent.bytes += root.tree.bytes;
-      if (index === parts.length-1) parent.children.push({...root.tree,name});
+      if (index === parts.length-1) {
+        // The parent root's scan may list the share's mount directory itself; the share's own root replaces it.
+        const node = {...root.tree,name,children:[...(root.tree.children ?? [])]};
+        const at = parent.children.findIndex(n => n.name === name);
+        if (at < 0) parent.children.push(node);
+        else { parent.bytes -= parent.children[at].bytes ?? 0; parent.children[at] = node; }
+      }
       else {
         let child = parent.children.find(n => n.name === name);
         if (!child) parent.children.push(child = {kind:'directory',name,bytes:0,children:[]});
