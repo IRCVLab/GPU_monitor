@@ -447,6 +447,70 @@ If a scan holds the lock, the tool says so and the request stays queued. Rerun i
 
 `./deploy/bootstrap-truenas.py --revert --host 192.168.0.200 --admin-key ~/.ssh/<admin-key>` removes the cron job and the `monitoring` user. It keeps the dataset and the group. Add `--purge` to delete them too. Remove the server from the inventory first.
 
+## Synology host (Ark)
+
+Ark is a Synology DS923+ on DSM 7.2. DSM may rebuild `/` and `/etc` on update, so the agent lives on the data volume, in the btrfs subvolume `/volume1/@storage-viz` (`opt/`, `data/`, `run/`, `bootstrap/`, `home/`, `agent.yaml`, as on Nexus). Because it is its own subvolume, the volume's scan skips it.
+
+The differences from Nexus:
+
+- The `synology` profile keeps only the btrfs mounts at exactly `/volumeN` and drops `/`, `/volume1/@docker` and every other mount. Each DSM share (`IRCVLab`, `homes`, `datasets`, ...) is a btrfs subvolume with its own device number. The scanner never leaves one device, so the agent scans each share as its own root of the one volume `/volume1`, beside the root `/volume1` itself. `#recycle` and `@eaDir` folders are counted: they use real space.
+- `agent.yaml` names `volume_aliases` and `volume_media: hdd` for `/volume1`. The alias keeps the volume id stable across reboots, because btrfs device numbers change.
+- DSM's Task Scheduler runs `/bin/sh /volume1/@storage-viz/bootstrap/cron.sh` as root every 5 minutes. The script runs the agent with `--scheduled` under `nice -n 10` and, when DSM has it, `ionice -c3`.
+- Central logs in as the existing DSM account `admin`, because DSM lets only administrators log in over SSH. Central's key is one line in `admin`'s `~/.ssh/authorized_keys` (`/var/services/homes/admin`), with `restrict,command="/usr/bin/python3 -I /volume1/@storage-viz/bootstrap/gate.py --root /volume1/@storage-viz --no-units"`. The forced command runs whatever command central sends through the gate, so that key cannot open a shell or run sudo. `data/` and `run/` belong to `admin`'s primary group `users` (setgid `2750`, `data/requests` `2770`).
+- Files have real DSM owners, so the per-user breakdown is meaningful.
+
+### Set up
+
+The tool logs in as `admin` with the password. It needs that password for ssh and for `sudo -S`. Give it through the environment or stdin, never on the command line. It reaches ssh through an askpass helper's environment.
+
+```bash
+cd ~/GPU_monitor/apps/storage-monitor
+ssh-keyscan -p 8902 166.104.168.169 | sudo tee -a /etc/storage-viz/known_hosts   # check the fingerprint against DSM first
+sudo -u storage-viz ssh-keygen -t ed25519 -N '' -f /etc/storage-viz/keys/ark_ed25519   # unless it exists
+read -rs STORAGE_VIZ_ADMIN_PASSWORD && export STORAGE_VIZ_ADMIN_PASSWORD
+./deploy/bootstrap-synology.py --host 166.104.168.169 --port 8902 --known-hosts /etc/storage-viz/known_hosts \
+  --monitoring-key /etc/storage-viz/keys/ark_ed25519.pub
+unset STORAGE_VIZ_ADMIN_PASSWORD
+```
+
+Run the tool as a user that can read the private key, because the last step is one `observe` through the gate with it. The tool verifies the bundle before it contacts the NAS and prints every command it sends. It then does these steps in order:
+
+1. It reads the `admin` account and its `authorized_keys`.
+2. It creates the subvolume and lays out the directories.
+3. It installs the bootstrap files, `agent.yaml` and `cron.sh`.
+4. It installs the release through `update.py`, which verifies the signature, self-tests the release and switches `opt/current`.
+5. It adds the gate line to `authorized_keys`. Every other line stays byte for byte. If the home or `.ssh` is group- or world-writable, the tool removes those write bits so that sshd's StrictModes accepts the key, and it says so. It refuses to continue if central's key is already present without the forced command.
+6. It creates the Task Scheduler job through `synowebapi`.
+7. It runs the final `observe`.
+
+If `synowebapi` refuses to create the job, the tool prints the manual steps. Create the job in Control Panel > Task Scheduler with these settings: a user-defined script, user `root`, daily from 00:00 to 23:55 every 5 minutes, command `/bin/sh /volume1/@storage-viz/bootstrap/cron.sh`. Then rerun the tool. A rerun changes only what differs.
+
+Then add Ark to the inventory as in the disabled `ark` entry in `config/servers.example.yaml`: `username: admin`, `port: 8902`, `transport: gate`, `agent_updates: manual`, `visibility: owner`. Then restart the dashboard.
+
+### Upgrade and revert
+
+```bash
+./deploy/bootstrap-synology.py --upgrade --host 166.104.168.169 --known-hosts /etc/storage-viz/known_hosts \
+  --monitoring-key /etc/storage-viz/keys/ark_ed25519.pub
+./deploy/bootstrap-synology.py --revert --host 166.104.168.169 --known-hosts /etc/storage-viz/known_hosts
+```
+
+`--upgrade` installs a newer bundle and keeps the previous release. To roll back, use the `update.py` steps under Nexus, with the root `/volume1/@storage-viz`. `--revert` removes the Task Scheduler job and only the gate line from `authorized_keys`. It keeps `/volume1/@storage-viz`. As root, `btrfs subvolume delete /volume1/@storage-viz` removes that subvolume. `--gate-user` moves the gate to a dedicated DSM account later. Set the same name as `username` in the inventory.
+
+## Owner-only servers
+
+A server with `visibility: owner` in the inventory is shown only to an owner session. Everyone else gets no row in `/api/v2/fleet`, no network link, and the same 404 for its detail, activity, captures and rescan that an unknown server gets. The deploy health probe expects only the public servers.
+
+Create the key once, readable by the dashboard only, and point the dashboard at it:
+
+```bash
+openssl rand -hex 32 | sudo install -o root -g storage-viz -m 0640 /dev/stdin /etc/storage-viz/owner.key
+echo 'STORAGE_VIZ_OWNER_KEY_FILE=/etc/storage-viz/owner.key' | sudo tee -a /etc/storage-viz/dashboard.env
+sudo systemctl restart storage-viz-dashboard.service
+```
+
+Open `<public origin>/api/v2/owner?key=<contents of owner.key>` once in the owner's browser. It sets the HttpOnly, `SameSite=Strict` cookie `storage_viz_owner` for 400 days and redirects to `/`. The cookie is `Secure` when the session cookie is. A wrong key answers 404. `/api/v2/owner?logout=1` signs the browser out. Replacing the key file signs every browser out. Without `STORAGE_VIZ_OWNER_KEY_FILE`, no one sees owner-only servers. The bundled proxy writes `key=***` to its log. Any other proxy in front of the dashboard may log the key in full, so rotate the key if such a log is shared.
+
 ## Collection and manual rescan
 
 `storage-viz-scan.timer` starts `storage-viz-scheduled-scan.service` at the start of each UTC hour with up to six minutes of scheduling delay. The agent scans resolved SSD roots every hour and HDD, mixed, and unresolved roots every third hourly slot. A persistent timer catches up after downtime. A new disk group, an incomplete scan, or a missing cached result triggers a fresh scan at the next tick. The shared agent lock prevents concurrent scans.

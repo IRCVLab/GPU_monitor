@@ -17,6 +17,9 @@ HOST_RE = re.compile(r"^(?=.{1,253}$)([A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9
 MAX_INT = 10**18
 AGENT_UPDATES = ("auto", "manual")
 VISIBILITIES = ("public", "owner")
+# The accounts central logs in as. Each holds central's key only behind the gate's forced command.
+# admin: on Ark (Synology DSM) the owner keeps the gate on the existing admin account (deploy/bootstrap-synology.py).
+GATE_USERNAMES = ("monitoring", "admin")
 
 SCANNER_ALLOWED_KEYS = frozenset({
     "server_id",
@@ -212,8 +215,8 @@ def _parse_server(raw: Any, idx: int) -> Server:
     port = _bounded_int(raw.get("port", 22), "port", 1, 65535)
     enabled = _bool(raw.get("enabled", True), "enabled")
     username = _string(raw.get("username"), "username")
-    if username != "monitoring":
-        raise ValueError("username must be exactly monitoring")
+    if username not in GATE_USERNAMES:
+        raise ValueError(f"username must be one of {', '.join(GATE_USERNAMES)}")
     identity_file = _safe_absolute_external_path(_string(raw.get("identity_file"), "identity_file"), "identity_file")
     known_hosts_file = _safe_absolute_external_path(_string(raw.get("known_hosts_file"), "known_hosts_file"), "known_hosts_file")
     scanner = _parse_scanner(raw.get("scanner", {}), sid)

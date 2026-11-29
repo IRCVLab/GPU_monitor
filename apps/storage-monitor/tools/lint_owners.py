@@ -92,8 +92,13 @@ PARSE_SITES = {
     },
     "deploy/bootstrap-truenas.py": {
         ('midclt', 'json.loads(text)'): 'TrueNAS middleware replies to the admin setup session.',
+    },
+    "deploy/bootstrap-synology.py": {
+        ('read_account', 'json.loads(reply.stdout)'): 'The gate account probe the admin setup session runs on the DSM host.',
+    },
+    "deploy/hostsetup.py": {
         ('read_bundle', 'json.loads((bundle_dir / METADATA).read_text())'): 'Agent bundle metadata in the active dashboard release.',
-        ('install_release', 'json.loads(state_reply.stdout)'): 'Updater activation ledger on the TrueNAS host.',
+        ('install_release', 'json.loads(state_reply.stdout)'): 'Updater activation ledger on the NAS host.',
         ('observe', 'json.loads(body)'): 'The gate observe reply the setup checks once.',
     },
     "deploy/build-agent-release.py": {
