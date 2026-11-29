@@ -131,7 +131,8 @@ def _load_enabled_server_ids(path: Path) -> list[str]:
         if sid in seen:
             raise HealthCheckError("duplicate inventory server id")
         seen.add(sid)
-        if row.get("enabled", True) is True:
+        # An owner-only server is absent from the fleet without the owner cookie, which the probe lacks.
+        if row.get("enabled", True) is True and row.get("visibility", "public") != "owner":
             ids.append(sid)
     if not ids:
         raise HealthCheckError("inventory must contain enabled servers")

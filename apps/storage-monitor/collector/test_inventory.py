@@ -149,6 +149,16 @@ class InventoryTests(unittest.TestCase):
             with self.subTest(username=username), self.assertRaisesRegex(ValueError, "monitoring"):
                 self.load(cfg)
 
+    def test_visibility_defaults_to_public_and_accepts_only_public_or_owner(self):
+        self.assertEqual({server.visibility for server in self.load(self.valid_config()).servers}, {"public"})
+        cfg = self.valid_config()
+        cfg["servers"][0]["visibility"] = "owner"
+        self.assertEqual(self.load(cfg).servers[0].visibility, "owner")
+        for bad in ("private", "Owner", True, None, ""):
+            cfg["servers"][0]["visibility"] = bad
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "visibility must be one of public, owner"):
+                self.load(cfg)
+
     def test_threshold_upper_bound_is_exclusive(self):
         t = inventory.CapacityThresholds.from_mapping({"warning_free_bytes": 10**18 - 1, "critical_free_bytes": 0})
         self.assertEqual(t.warning_free_bytes, 10**18 - 1)

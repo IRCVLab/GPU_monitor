@@ -24,6 +24,7 @@ def collector_api(tmp_path, monkeypatch):
 
     use_fleet()
     host.use_fleet = use_fleet
+    host.runtime = runtime
     with serve.Server(("127.0.0.1", 0), runtime) as server:
         thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01})
         thread.start()
@@ -33,7 +34,8 @@ def collector_api(tmp_path, monkeypatch):
             try:
                 conn.request(method, path, body, {serve.auth.IDENTITY_HEADER: "operator", **(headers or {})})
                 with conn.getresponse() as response:
-                    data = response.read() if response.getheader("Content-Encoding") == "gzip" else json.load(response)
+                    raw = response.read()
+                    data = raw if response.getheader("Content-Encoding") == "gzip" else json.loads(raw) if raw else None
                     return response.status, data, response.headers
             finally:
                 conn.close()

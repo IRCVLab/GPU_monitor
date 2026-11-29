@@ -7,11 +7,13 @@ import re
 import logging
 import os
 from typing import BinaryIO
+from urllib.parse import parse_qs
 
+from api import auth
 from api.errors import RequestError
 from collector.ids import SERVER_ID_RE, VOLUME_ID_RE, SHA256_RE
 from collector.view import activity_body, server_bytes, encode
-from collector.errors import RescanDisabled, StoreUnavailable
+from collector.errors import RescanDisabled, StoreUnavailable, UnknownServer
 
 VIEWER_DIR = Path(__file__).resolve().parents[1] / "viewer"
 
@@ -71,6 +73,36 @@ def json_response(obj, status=200, headers=None):
     return Response([json.dumps(obj, sort_keys=True, separators=(",", ":")).encode()], status, headers or {})
 
 
+def hidden_servers(handler):
+    """Owner-only servers, unless this is the owner's session: to everyone else they do not exist."""
+    if handler._is_owner():
+        return frozenset()
+    source = handler.server.runtime.fleet
+    return frozenset(s.id for s in (source.servers if source else ()) if s.visibility == "owner")
+
+
+def reveal(handler, sid):
+    if sid in hidden_servers(handler):
+        raise UnknownServer("server id is not in enabled inventory")
+
+
+def owner(handler, query):
+    """GET ?key=<key> opens the owner session; GET ?logout=1 or DELETE ends it. A wrong key is the
+    404 of a path that does not exist."""
+    if handler.command == "DELETE" or query == "logout=1":
+        cookie = {"Set-Cookie": auth.owner_cookie_header("", 0)}
+        return Response([], 204, cookie) if handler.command == "DELETE" else Response([], 303, dict(cookie, Location="/"))
+    try:
+        params = parse_qs(query, strict_parsing=True, max_num_fields=1)
+    except ValueError:
+        raise RequestError("NOT_FOUND") from None
+    keys = params.get("key", [])
+    if set(params) != {"key"} or len(keys) != 1 or not auth.owner_key_matches(keys[0], auth.OWNER_KEY):
+        raise RequestError("NOT_FOUND")
+    cookie = auth.owner_cookie_header(auth.make_owner_cookie(auth.OWNER_KEY), auth.OWNER_TTL_SECONDS)
+    return Response([], 303, {"Set-Cookie": cookie, "Location": "/", "Referrer-Policy": "no-referrer"})
+
+
 def session(handler):
     body, cookie = handler._session()
     return json_response(body, headers={"Set-Cookie": cookie} if cookie else {})
@@ -100,6 +132,7 @@ def rescan(handler, server_id):
     runtime = handler.server.runtime
     if runtime.fleet is None:
         raise RescanDisabled()
+    reveal(handler, server_id)
     if not runtime.runs_actors:
         runtime.fleet.lookup(server_id)
         raise RescanDisabled()
@@ -112,7 +145,10 @@ def fleet(handler):
     source = runtime.fleet
     now = source.clock.monotonic()
     rows = []
+    hidden = hidden_servers(handler)
     for view in source.views():
+        if view.server.id in hidden:
+            continue
         try:
             rows.append(server_bytes(view, now, runtime.capacity_thresholds))
         except Exception:
@@ -125,7 +161,9 @@ def fleet(handler):
 
 def network(handler):
     traffic = handler.server.runtime.network
-    return json_response(traffic.snapshot() if traffic else {"links": []})
+    body = traffic.snapshot() if traffic else {"links": []}
+    hidden = hidden_servers(handler)
+    return json_response(dict(body, links=[link for link in body["links"] if link["server_id"] not in hidden]))
 
 
 def checked_view(source, sid):
@@ -139,16 +177,19 @@ def checked_view(source, sid):
 
 def detail(handler, sid):
     runtime = handler.server.runtime
+    reveal(handler, sid)
     view = checked_view(runtime.fleet, sid)
     return Response([server_bytes(view, runtime.fleet.clock.monotonic(), runtime.capacity_thresholds, detail=True)])
 
 
 def activity(handler, sid):
+    reveal(handler, sid)
     source = handler.server.runtime.fleet
     return json_response(activity_body(checked_view(source, sid), source.clock.monotonic()))
 
 
 def capture(handler, sid, vid, sha):
+    reveal(handler, sid)
     source = handler.server.runtime.fleet
     view = checked_view(source, sid)
     pub = view.publication
@@ -170,6 +211,8 @@ def capture(handler, sid, vid, sha):
 
 ROUTES = (
     ("GET", r"/api/v2/session", session, "session"),
+    ("GET", r"/api/v2/owner", owner, "owner"),
+    ("DELETE", r"/api/v2/owner", owner, "owner"),
     ("GET", r"/api/v2/fleet", fleet, "read"),
     ("GET", r"/api/v2/network", network, "read"),
     ("GET", r"/api/v2/servers/([^/]+)", detail, "read"),
@@ -185,18 +228,24 @@ def dispatch(handler, target):
     if (not path.startswith("/") or path.startswith("//") or posixpath.normpath(path) != path
             or any(c in path for c in "%\\\x00#")):
         raise RequestError("NOT_FOUND")
-    for method, pattern, action, auth in ROUTES:
+    allowed = []
+    for method, pattern, action, access in ROUTES:
         match = re.fullmatch(pattern, path)
         if match is None:
             continue
         if handler.command != method:
-            raise RequestError("METHOD_NOT_ALLOWED", headers={"Allow": method})
+            allowed.append(method)
+            continue
+        if access == "owner":
+            return action(handler, target.partition("?")[2])
         if "?" in target or any(not regex.fullmatch(param) for regex, param in
                                 zip((SERVER_ID_RE, VOLUME_ID_RE, SHA256_RE), match.groups())):
             raise RequestError("BAD_REQUEST")
-        if auth == "read":
+        if access == "read":
             handler._require_read_auth()
             if handler.server.runtime.fleet is None:
                 raise StoreUnavailable()
         return action(handler, *match.groups())
+    if allowed:
+        raise RequestError("METHOD_NOT_ALLOWED", headers={"Allow": ", ".join(allowed)})
     return static(handler, path)

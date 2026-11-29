@@ -55,6 +55,7 @@ PARSE_SITES = {
     },
     "api/auth.py": {
         ('_validate_session_cookie', "json.loads(_unb64(encoded).decode('utf-8'))"): 'Authenticated session state issued by this process.',
+        ('valid_owner_cookie', "json.loads(_unb64(encoded).decode('utf-8'))"): 'Owner cookie payload, parsed only after its HMAC verifies.',
     },
     "api/fixtures.py": {
         ('_read', 'json.loads(path.read_bytes())'): 'Offline fixture inventory and snapshots.',

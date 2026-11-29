@@ -217,6 +217,7 @@ function buildOverviewRows(summaries) {
       row.volumes?.some(v => v.last_attempt?.outcome === 'failed') ? 'scan_failed' : row.error ? 'snapshot_load_failed' : row.freshness === 'stale' ? 'stale_snapshot' :
       row.activity?.state === 'running' ? 'active_scan' : pressure === 'normal' ? 'normal' : 'pressure_'+pressure;
     return {id:row.server_id, displayName:row.display_name ?? row.server_id, order:row.order, mountCount:mounts.length,
+      ownerOnly:row.visibility === 'owner',
       totalAvailableLabel:aggregate.availableLabel, totalAvailableBytes:aggregate.availableBytes,
       mounts, capacityGroups:mounts, aggregate, primaryStatus:statusPresentation(status), secondaryStatus:null};
   });
@@ -382,6 +383,7 @@ function createOverviewRowElement(doc, row, handlers = {}) {
   const titleRow = makeEl(doc, "div", "overview-card-title-row");
   const titleLine = makeEl(doc, "div", "overview-card-title-line");
   titleLine.appendChild(makeEl(doc, "h2", "overview-name", row.displayName));
+  if (row.ownerOnly) titleLine.appendChild(makeEl(doc, "span", "beta-badge overview-owner-badge", "나만 보기"));
   const showStatusLabel = row.primaryStatus.code !== "normal" && !capacityOnlyState;
   const statusLabel = showStatusLabel ? row.primaryStatus.label : "정상";
   const status = makeEl(doc, "span", "overview-card-status");

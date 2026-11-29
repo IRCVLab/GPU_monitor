@@ -52,6 +52,7 @@ def build_view(server: Server, record, pub: Optional[Publication], observation: 
     if release_sha is None and isinstance(manifest, HostManifest):
         release_sha = manifest.raw["agent"]["release_sha"]
     summary = encode({"server_id": server.id, "display_name": server.display_name, "order": server.order,
+                      **({"visibility": "owner"} if server.visibility == "owner" else {}),
                       **({"status": "error", "error": {"code": error}} if error else {"status": "ok"}),
                       "link": {"state": record.link.state, "last_ok_unix": record.link.last_ok_unix,
                       "error": record.link.error, "transport": server.transport},

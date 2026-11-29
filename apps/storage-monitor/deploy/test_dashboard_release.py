@@ -1577,6 +1577,7 @@ class DashboardProductionHealthContractTest(unittest.TestCase):
             {"id":"atlas","enabled":True},
             {"id":"disabled","enabled":False},
             {"id":"hinton","enabled":True},
+            {"id":"ark","enabled":True,"visibility":"owner"},
         ]}), encoding="utf-8")
         return dash, proxy, inv
 

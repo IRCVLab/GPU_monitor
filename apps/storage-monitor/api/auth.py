@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import time
 from typing import Any
@@ -116,8 +117,76 @@ if DIRECT_LOOPBACK_RESCAN:
         raise SystemExit("direct loopback rescan mode accepts loopback HTTP origins only")
 
 
+def _hmac(secret: str, text: str) -> str:
+    return hmac.new(secret.encode("utf-8"), text.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
 def _sign(text: str) -> str:
-    return hmac.new(CSRF_SECRET.encode("utf-8"), text.encode("utf-8"), hashlib.sha256).hexdigest()
+    return _hmac(CSRF_SECRET, text)
+
+
+# Owner session: a cookie that shows the servers whose inventory says ``visibility: owner``.
+# Whoever opens /api/v2/owner?key=<key> once gets it; without the key file no one does.
+OWNER_COOKIE = "storage_viz_owner"
+OWNER_TTL_SECONDS = 400 * 24 * 3600
+_OWNER_KEY_RE = re.compile(r"[A-Za-z0-9_-]{32,256}")
+
+
+def load_owner_key(path: str) -> str | None:
+    if not path:
+        return None
+    try:
+        with open(path, encoding="ascii") as handle:
+            key = handle.read().strip()
+    except (OSError, UnicodeDecodeError) as exc:
+        raise SystemExit(f"STORAGE_VIZ_OWNER_KEY_FILE is unreadable: {exc}") from None
+    if not _OWNER_KEY_RE.fullmatch(key):
+        raise SystemExit("STORAGE_VIZ_OWNER_KEY_FILE must hold 32 to 256 URL-safe characters")
+    return key
+
+
+OWNER_KEY = load_owner_key(os.environ.get("STORAGE_VIZ_OWNER_KEY_FILE", "").strip())
+
+
+def owner_key_matches(supplied: str, key: str | None) -> bool:
+    return key is not None and hmac.compare_digest(supplied.encode("utf-8"), key.encode("utf-8"))
+
+
+def _owner_signing_key(key: str) -> str:
+    # Rotating the key file signs every issued owner cookie out.
+    return _hmac(key, "storage-viz owner cookie")
+
+
+def make_owner_cookie(key: str, now: int | None = None) -> str:
+    ts = int(time.time()) if now is None else now
+    payload = {"scope": "owner", "iat": ts, "exp": ts + OWNER_TTL_SECONDS}
+    encoded = _b64(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8"))
+    return encoded + "." + _hmac(_owner_signing_key(key), encoded)
+
+
+def valid_owner_cookie(value: str, key: str | None, now: int | None = None) -> bool:
+    if key is None or not isinstance(value, str) or len(value) > 512 or "." not in value:
+        return False
+    encoded, sig = value.rsplit(".", 1)
+    expected = _hmac(_owner_signing_key(key), encoded).encode()
+    if not encoded or not hmac.compare_digest(expected, sig.encode("utf-8", "replace")):
+        return False
+    try:
+        payload = json.loads(_unb64(encoded).decode("utf-8"))
+    except Exception:
+        return False
+    if not isinstance(payload, dict) or set(payload) != {"scope", "iat", "exp"} or payload["scope"] != "owner":
+        return False
+    iat, exp = payload["iat"], payload["exp"]
+    if any(not isinstance(v, int) or isinstance(v, bool) for v in (iat, exp)):
+        return False
+    ts = int(time.time()) if now is None else now
+    return iat <= ts < exp and exp - iat <= OWNER_TTL_SECONDS
+
+
+def owner_cookie_header(value: str, max_age: int) -> str:
+    header = f"{OWNER_COOKIE}={value}; Path=/; Max-Age={max_age}; SameSite=Strict; HttpOnly"
+    return header + "; Secure" if SESSION_COOKIE_SECURE else header
 
 
 def _b64(data: bytes) -> str:
@@ -180,6 +249,10 @@ def _csrf_token(session_cookie: str) -> str:
 
 
 class Auth:
+    def _is_owner(self) -> bool:
+        cookie = _parse_cookies(self.headers.get("Cookie", "")).get(OWNER_COOKIE, "")
+        return valid_owner_cookie(cookie, OWNER_KEY)
+
     def _actor(self) -> str | None:
         if not TRUSTED_PROXY:
             return "direct-viewer"
