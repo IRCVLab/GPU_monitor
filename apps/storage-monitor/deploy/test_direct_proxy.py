@@ -238,6 +238,11 @@ class HeaderForwardingTests(unittest.TestCase):
     def test_session_cookie_and_retry_headers_are_returned_to_browser(self) -> None:
         self.assertIn("set-cookie", proxy.FORWARDED_RESPONSE_HEADERS)
         self.assertIn("retry-after", proxy.FORWARDED_RESPONSE_HEADERS)
+        self.assertIn("location", proxy.FORWARDED_RESPONSE_HEADERS, "the owner link redirects to / with its cookie")
+
+    def test_the_owner_key_never_reaches_the_log(self) -> None:
+        line = proxy.SECRET_QUERY.sub(r"\1***", '"GET /api/v2/owner?key=s3cr3t-Key_value HTTP/1.1" 303 -')
+        self.assertEqual(line, '"GET /api/v2/owner?key=*** HTTP/1.1" 303 -')
 
     def test_response_body_is_streamed_in_bounded_chunks(self) -> None:
         class Response:

@@ -143,10 +143,23 @@ class InventoryTests(unittest.TestCase):
                 cfg["servers"][0]["scanner"][field] = bad
                 with self.subTest(field=field, bad=bad), self.assertRaisesRegex(ValueError, "canonical|control|trailing"):
                     self.load(cfg)
-        for username in ("root", "admin", "storageviz", "operator"):
+        for username in ("root", "Admin", "storageviz", "operator"):
             cfg = self.valid_config()
             cfg["servers"][0]["username"] = username
-            with self.subTest(username=username), self.assertRaisesRegex(ValueError, "monitoring"):
+            with self.subTest(username=username), self.assertRaisesRegex(ValueError, "monitoring, admin"):
+                self.load(cfg)
+        cfg = self.valid_config()
+        cfg["servers"][0]["username"] = "admin"
+        self.assertEqual(self.load(cfg).servers[0].username, "admin")
+
+    def test_visibility_defaults_to_public_and_accepts_only_public_or_owner(self):
+        self.assertEqual({server.visibility for server in self.load(self.valid_config()).servers}, {"public"})
+        cfg = self.valid_config()
+        cfg["servers"][0]["visibility"] = "owner"
+        self.assertEqual(self.load(cfg).servers[0].visibility, "owner")
+        for bad in ("private", "Owner", True, None, ""):
+            cfg["servers"][0]["visibility"] = bad
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "visibility must be one of public, owner"):
                 self.load(cfg)
 
     def test_threshold_upper_bound_is_exclusive(self):

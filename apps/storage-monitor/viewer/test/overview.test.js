@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildOverviewRows, buildFleetUserUsage} from '../views/overview.js';
+import {buildOverviewRows, buildFleetUserUsage, createOverviewRowElement} from '../views/overview.js';
+import {documentFixture} from './dom.js';
 
 const summary = {server_id:'alpha', display_name:'Alpha', freshness:'fresh', users_top:[{uid:1001,name:'kim',bytes:250}],
   volumes:[{volume_id:'vol', mountpoint:'/data', media:'ssd', severity:'critical', capacity:{total:100,used:25,avail:75,used_pct:25},
@@ -35,4 +36,17 @@ test('when one owner holds the bytes, tiles are coloured by first-level folder u
   assert.notEqual(coloring.colors.get('/nexus/datasets/Oxford').color, coloring.colors.get('/nexus/datasets/NCLT').color);
   const shared = [{uid:1001, name:'kim', bytes:60}, {uid:1002, name:'lee', bytes:40}];
   assert.equal(folderColoring(shared, roots), null, 'shared storage keeps owner colours');
+});
+
+test('an owner-only server carries the 나만 보기 badge, a public one none', () => {
+  const doc = documentFixture();
+  const badges = row => {
+    const found = [];
+    const walk = el => { if ((el.className || '').includes('overview-owner-badge')) found.push(el.textContent); (el.children || []).forEach(walk); };
+    walk(createOverviewRowElement(doc, row));
+    return found;
+  };
+  const [owner, open] = buildOverviewRows([{...summary, server_id:'ark', visibility:'owner'}, summary]);
+  assert.deepEqual(badges(owner), ['나만 보기']);
+  assert.deepEqual(badges(open), []);
 });

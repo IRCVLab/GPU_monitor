@@ -75,6 +75,31 @@
         "top": 200,
         "stale_days": 180
       }
+    },
+    {
+      "id": "ark",
+      "display_name": "Ark (Synology)",
+      "order": 90,
+      "host": "ark.example.test",
+      "port": 8902,
+      "enabled": false,
+      "username": "admin",
+      "identity_file": "/etc/storage-viz/keys/ark_ed25519",
+      "known_hosts_file": "/etc/storage-viz/known_hosts",
+      "transport": "gate",
+      "agent_updates": "manual",
+      "visibility": "owner",
+      "scanner": {
+        "server_id": "ark",
+        "scanner_path": "/volume1/@storage-viz/opt/current/bin/hstscan",
+        "data_dir": "/volume1/@storage-viz/data",
+        "run_dir": "/volume1/@storage-viz/run",
+        "threads": 4,
+        "prune_home_mb": 50,
+        "prune_data_mb": 100,
+        "top": 200,
+        "stale_days": 180
+      }
     }
   ]
 }

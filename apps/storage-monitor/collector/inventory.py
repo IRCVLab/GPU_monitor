@@ -16,6 +16,10 @@ from collector.ids import SERVER_ID_RE
 HOST_RE = re.compile(r"^(?=.{1,253}$)([A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$|^localhost$")
 MAX_INT = 10**18
 AGENT_UPDATES = ("auto", "manual")
+VISIBILITIES = ("public", "owner")
+# The accounts central logs in as. Each holds central's key only behind the gate's forced command.
+# admin: on Ark (Synology DSM) the owner keeps the gate on the existing admin account (deploy/bootstrap-synology.py).
+GATE_USERNAMES = ("monitoring", "admin")
 
 SCANNER_ALLOWED_KEYS = frozenset({
     "server_id",
@@ -59,6 +63,7 @@ SERVER_ALLOWED_KEYS = frozenset({
     "transport",
     "canary",
     "agent_updates",
+    "visibility",
 })
 SECURITY_FORBIDDEN_KEYS = frozenset({
     "password", "passphrase", "token", "secret", "private_key", "private_key_data",
@@ -126,6 +131,8 @@ class Server:
     agent_updates: str = "auto"
     """``auto``: the update channel stages and activates releases. ``manual``: an operator installs them
     (deploy/bootstrap-truenas.py --upgrade); central never sends an update verb and the host is never the canary."""
+    visibility: str = "public"
+    """``owner``: only an owner session (api/auth.py) sees the server; to everyone else it does not exist."""
 
 
 @dataclass(frozen=True)
@@ -208,8 +215,8 @@ def _parse_server(raw: Any, idx: int) -> Server:
     port = _bounded_int(raw.get("port", 22), "port", 1, 65535)
     enabled = _bool(raw.get("enabled", True), "enabled")
     username = _string(raw.get("username"), "username")
-    if username != "monitoring":
-        raise ValueError("username must be exactly monitoring")
+    if username not in GATE_USERNAMES:
+        raise ValueError(f"username must be one of {', '.join(GATE_USERNAMES)}")
     identity_file = _safe_absolute_external_path(_string(raw.get("identity_file"), "identity_file"), "identity_file")
     known_hosts_file = _safe_absolute_external_path(_string(raw.get("known_hosts_file"), "known_hosts_file"), "known_hosts_file")
     scanner = _parse_scanner(raw.get("scanner", {}), sid)
@@ -220,8 +227,11 @@ def _parse_server(raw: Any, idx: int) -> Server:
     agent_updates = raw.get("agent_updates", "auto")
     if agent_updates not in AGENT_UPDATES:
         raise ValueError(f"agent_updates must be one of {', '.join(AGENT_UPDATES)}")
+    visibility = raw.get("visibility", "public")
+    if visibility not in VISIBILITIES:
+        raise ValueError(f"visibility must be one of {', '.join(VISIBILITIES)}")
     return Server(sid, display_name, order, host, port, enabled, username, identity_file, known_hosts_file, scanner, digest,
-                  transport, _bool(raw.get("canary", False), "canary"), agent_updates)
+                  transport, _bool(raw.get("canary", False), "canary"), agent_updates, visibility)
 
 
 def scanner_digest(scanner: Mapping[str, Any]) -> str:

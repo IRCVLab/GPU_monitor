@@ -18,7 +18,7 @@ import tempfile
 from typing import Any, Dict, Optional, Pattern, Protocol, Sequence, Tuple
 
 from collector.ids import RELEASE_SHA_RE, REQUEST_ID_RE, SHA256_RE, VOLUME_ID_RE
-from collector.inventory import Server
+from collector.inventory import GATE_USERNAMES, Server
 
 KNOWN_ACTIVE_STATES = frozenset({"active", "reloading", "inactive", "failed", "activating", "deactivating", "maintenance"})
 DEFAULT_CONNECT_TIMEOUT_SECONDS = 10
@@ -212,8 +212,8 @@ def ssh_options(server: Server, connect_timeout: int) -> list[str]:
 
 
 def validate_server(server: Server, key_root: str = KEY_ROOT) -> None:
-    if server.username != "monitoring":
-        raise TransportError("BAD_INVENTORY", "server username must be monitoring")
+    if server.username not in GATE_USERNAMES:
+        raise TransportError("BAD_INVENTORY", "server username is not a gate account")
     if not isinstance(server.host, str) or any(ch in server.host for ch in " ;|&`$\\\n\r\t/[]{}()<>"):
         raise TransportError("BAD_INVENTORY", "server host is unsafe")
     if not isinstance(server.port, int) or isinstance(server.port, bool) or not 1 <= server.port <= 65535:

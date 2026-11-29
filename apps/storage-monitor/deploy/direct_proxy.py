@@ -26,6 +26,7 @@ UNTRUSTED_LOOPBACK_HOST = "storage-viz-proxy.invalid"
 OPERATOR_ID = os.environ.get("STORAGE_VIZ_PROXY_OPERATOR", "").strip()
 PUBLIC_ORIGIN = os.environ.get("STORAGE_VIZ_PROXY_PUBLIC_ORIGIN", "").strip()
 MAX_POST_BYTES = 4096
+SECRET_QUERY = re.compile(r"([?&]key=)[^&\s]*")  # the owner link's key never reaches the log
 RESCAN_PATH = re.compile(r"^/api/v2/servers/((?!\.{1,2}/)[A-Za-z0-9_.-]{1,128})/rescan$")
 RESPONSE_CHUNK_BYTES = 64 * 1024
 MAX_RESPONSE_BYTES = int(os.environ.get("STORAGE_VIZ_PROXY_MAX_RESPONSE_BYTES", str(512 * 1024 * 1024)))
@@ -72,6 +73,7 @@ FORWARDED_RESPONSE_HEADERS = {
     "content-type",
     "etag",
     "last-modified",
+    "location",
     "retry-after",
     "set-cookie",
 }
@@ -268,7 +270,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
     do_DELETE = _method_not_allowed
 
     def log_message(self, fmt: str, *args: object) -> None:
-        print(f"{self.address_string()} - {fmt % args}", flush=True)
+        line = SECRET_QUERY.sub(r"\1***", fmt % args)
+        print(f"{self.address_string()} - {line}", flush=True)
 
 
 class Server(socketserver.ThreadingTCPServer):

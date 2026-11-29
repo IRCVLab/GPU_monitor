@@ -44,6 +44,8 @@ class SelectedRoot:
     source_mount_id: int
     source_mountpoint: str
     reason: str = "selected"
+    device: Optional[str] = None
+    """The root's own st_dev when it is not its mount's: a btrfs subvolume (synology_share_roots)."""
 
 
 @dataclass(frozen=True)
@@ -269,12 +271,81 @@ def truenas_classifier(entries: Sequence[MountEntry], data_dir: str) -> Classifi
     return classify
 
 
+_SYNOLOGY_VOLUME_RE = re.compile(r"/volume[0-9]+")
+
+
+def synology_classify(entry: MountEntry) -> MountDecision:
+    """``classify_mount`` narrowed to the DSM data volumes: the btrfs mounts at exactly /volumeN.
+
+    The DSM system on / and the bind mounts inside a volume (/volume1/@docker) are dropped.
+    """
+
+    decision = classify_mount(entry)
+    if decision.status != "selected":
+        return decision
+    if entry.fstype.lower() != "btrfs":
+        return MountDecision("prohibited", "synology-not-btrfs")
+    if not _SYNOLOGY_VOLUME_RE.fullmatch(entry.mountpoint):
+        return MountDecision("prohibited", "synology-not-volume")
+    return decision
+
+
+def synology_share_roots(
+    selection: SelectionResult,
+    entries: Sequence[MountEntry],
+    data_dir: str,
+    *,
+    lstat: Callable[[str], os.stat_result] = os.lstat,
+    listdir: Callable[[str], List[str]] = os.listdir,
+) -> SelectionResult:
+    """Add each share of a DSM volume as a scan root of that volume.
+
+    A DSM share is a btrfs subvolume with its own st_dev, and the scanner never leaves its
+    root's st_dev, so the volume's own scan skips every share. A top-level directory on
+    another st_dev is a share and becomes a root of the volume, the way the datasets of a
+    ZFS pool are roots of one Nexus volume. The subvolume holding ``data_dir`` is the
+    agent's own, and a mounted directory is not a share.
+    """
+
+    mountpoints = {entry.mountpoint for entry in entries}
+    data = _normalize_mountpoint(data_dir)
+    selected = list(selection.selected)
+    skipped = list(selection.skipped)
+    for volume in selection.selected:
+        try:
+            volume_dev = lstat(volume.mountpoint).st_dev
+            names = sorted(listdir(volume.mountpoint))
+        except OSError:
+            continue
+        for name in names:
+            path = volume.mountpoint + "/" + name
+            try:
+                st = lstat(path)
+            except OSError:
+                continue
+            if not stat.S_ISDIR(st.st_mode) or st.st_dev == volume_dev:
+                continue  # a plain directory: the volume's own scan covers it
+            if path in mountpoints:
+                reason = "synology-mountpoint"
+            elif data == path or data.startswith(path + "/"):
+                reason = "synology-agent-subvolume"
+            else:
+                device = "%d:%d" % (os.major(st.st_dev), os.minor(st.st_dev))
+                selected.append(SelectedRoot(path, volume.entry, volume.source_mount_id, volume.source_mountpoint,
+                                             "synology-share", device))
+                continue
+            skipped.append(SkippedMount(volume.entry.mount_id, path, reason, entry=volume.entry))
+    selected.sort(key=_selected_sort_key)
+    return SelectionResult(selected=selected, skipped=skipped)
+
+
 def classifier(host_profile: str, entries: Sequence[MountEntry], data_dir: str) -> Classifier:
     """The mount classification of a config ``host_profile``."""
 
     profiles = {
         "standard": lambda: classify_mount,
         "truenas": lambda: truenas_classifier(entries, data_dir),
+        "synology": lambda: synology_classify,
     }
     return profiles[host_profile]()
 

@@ -119,6 +119,6 @@ def resolve(mounts, aliases, config_digest, media_resolver, sysfs=Path("/sys"),
         prune = "home" if path == "/home" else "data"
         binding = digest("b-", vid, subpath, prune, config_digest, "storage-viz.capture/2")
         media = media_resolver.resolve(dev)
-        resolved.append(Root(path, entry.mountpoint, dev, vid, identity, binding, prune, entry.fstype,
+        resolved.append(Root(path, entry.mountpoint, m.device or dev, vid, identity, binding, prune, entry.fstype,
                              media.media, media.confidence, diagnostic))
     return resolved

@@ -24,7 +24,7 @@ _ALLOWED_KEYS = frozenset({
     "volume_media",
     "display_prefixes",
 })
-HOST_PROFILES = ("standard", "truenas")
+HOST_PROFILES = ("standard", "truenas", "synology")
 MEDIA_OVERRIDES = ("ssd", "hdd")
 _FORBIDDEN_KEYS = frozenset({
     "targets",
@@ -59,7 +59,8 @@ class ScannerConfig:
     volume_aliases: dict
     config_digest: str
     host_profile: str = "standard"
-    """``truenas`` keeps only the data-pool datasets under /mnt (mount_policy.truenas_classifier)."""
+    """``truenas`` keeps only the data-pool datasets under /mnt (mount_policy.truenas_classifier);
+    ``synology`` keeps only the DSM volumes /volumeN, each share a root of its volume (mount_policy.synology_share_roots)."""
     volume_media: Mapping[str, str] = field(default_factory=dict)
     """mountpoint -> ssd or hdd, replacing the sysfs media classification of that mount."""
     display_prefixes: Mapping[str, str] = field(default_factory=dict)
