@@ -7,7 +7,7 @@ only live filesystem adapter is ``read_mountinfo``; callers pass its text into
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import os
 import stat
 import re
@@ -317,6 +317,11 @@ def synology_share_roots(
             names = sorted(listdir(volume.mountpoint))
         except OSError:
             continue
+        own = "%d:%d" % (os.major(volume_dev), os.minor(volume_dev))
+        if own != volume.entry.major_minor:
+            # /volumeN is itself a subvolume (@syno): its st_dev is not the mount's superblock
+            # device, and capacity checks the root's st_dev before statvfs.
+            selected[selected.index(volume)] = replace(volume, device=own)
         for name in names:
             path = volume.mountpoint + "/" + name
             try:

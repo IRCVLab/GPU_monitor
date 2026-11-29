@@ -23,11 +23,12 @@ class Volume:
 
     def __init__(self, base=40, agent_subvolume=True):
         dev = lambda minor: os.makedev(0, minor)
-        self.tree = {"/volume1": dev(34), "/volume1/@appstore": dev(34), "/volume1/@docker": dev(60),
-                     "/volume1/#recycle": dev(34)}
+        # As on Ark: /volume1 is the @syno subvolume (0:36), not the mount's superblock device (0:34).
+        self.tree = {"/volume1": dev(36), "/volume1/@appstore": dev(36), "/volume1/@docker": dev(60),
+                     "/volume1/#recycle": dev(36)}
         for i, name in enumerate(SHARES):
             self.tree["/volume1/" + name] = dev(base + i)
-        self.tree[ROOT] = dev(base + 10) if agent_subvolume else dev(34)
+        self.tree[ROOT] = dev(base + 10) if agent_subvolume else dev(36)
         self.files = {"/volume1/.DS_Store"}
 
     def lstat(self, path):
@@ -81,7 +82,7 @@ def test_each_share_subvolume_is_a_root_with_its_own_device():
     assert sorted(r.mountpoint for r in result.selected) == sorted(ROOTS)
     shares = {r.mountpoint: r.device for r in result.selected if r.reason == "synology-share"}
     assert shares == {p: volume.device(p) for p in ROOTS[1:]}
-    assert {r.mountpoint: r.device for r in result.selected}["/volume1"] is None
+    assert {r.mountpoint: r.device for r in result.selected}["/volume1"] == "0:36", "the volume root's own st_dev"
     reasons = {s.mountpoint: s.reason for s in result.skipped}
     assert reasons[ROOT] == "synology-agent-subvolume"
     assert reasons["/volume1/@docker"] == "synology-mountpoint"
@@ -126,7 +127,7 @@ def test_volume_capacity_is_sampled_at_the_volume_root(tmp_path, monkeypatch):
     monkeypatch.setattr(capacity, "sample", lambda root, previous, now: seen.append((root.path, root.device)) or
                         dict(total=48, used=42, avail=6, observed_unix=now, status="ok"))
     [vol] = runner.prepare_volumes({"volumes": []}, roots, 100).values()
-    assert seen == [("/volume1", "0:34")] and vol["capacity"]["status"] == "ok"
+    assert seen == [("/volume1", "0:36")] and vol["capacity"]["status"] == "ok"
 
 
 def test_cron_run_scans_every_root_with_its_device(tmp_path, monkeypatch):
