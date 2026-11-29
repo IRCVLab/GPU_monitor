@@ -165,7 +165,7 @@ def without_gate_line(content: bytes, gate_command: str) -> bytes:
 
 def strict_modes(host: Host, account: Account) -> None:
     """sshd's StrictModes refuses keys under a group- or world-writable home or .ssh, or one owned by
-    another user. Fix only the write bits, say so, and create .ssh if it is missing."""
+    another user. Create .ssh if it is missing."""
     for label, path in (("home", account.home), ("ssh", f"{account.home}/.ssh")):
         st = account.stat.get(label)
         if st is None and label == "ssh":
@@ -176,9 +176,12 @@ def strict_modes(host: Host, account: Account) -> None:
             raise SetupError(f"{path} is not a directory")
         if st["uid"] not in (0, account.uid):
             raise SetupError(f"{path} is owned by uid {st['uid']}; sshd's StrictModes would refuse the key")
-        if st["mode"] & 0o022:
-            host.sudo(["chmod", "go-w", path])
-            host.say(f"[!] {path} was {st['mode']:04o}; removed group and world write so sshd accepts the key")
+        # DSM homes carry Synology ACLs: sshd refused the key under a 0711 home and .ssh until chmod
+        # rewrote them to plain 0755/0700 (seen on Ark, DSM 7.2.2, 2026-11-29). Set exactly those modes.
+        want = 0o755 if label == "home" else 0o700
+        if st["mode"] != want:
+            host.sudo(["chmod", f"{want:04o}", path])
+            host.say(f"[!] {path} was {st['mode']:04o}; set {want:04o} so sshd accepts the key")
 
 
 def write_keys(host: Host, account: Account, staging: str, content: bytes) -> None:
@@ -227,7 +230,8 @@ def manual_task_steps() -> str:
 
 def task_create_argv() -> list:
     """The Task Scheduler create call, as synowebapi takes it locally as root (JSON-valued parameters)."""
-    schedule = {"date_type": 0, "week_day": "0,1,2,3,4,5,6", "hour": 0, "minute": 0,
+    # repeat_date 1001 (daily) and monthly_week are required by TaskScheduler v4 (DSM 7.2.2).
+    schedule = {"date_type": 0, "repeat_date": 1001, "monthly_week": [], "week_day": "0,1,2,3,4,5,6", "hour": 0, "minute": 0,
                 "repeat_hour": 0, "repeat_min": 5, "last_work_hour": 23, "last_work_minute": 55}
     extra = {"notify_enable": False, "notify_mail": "", "notify_if_error": False, "script": TASK_COMMAND}
     return [SYNOWEBAPI, "--exec", "api=SYNO.Core.TaskScheduler", "method=create", "version=4",
