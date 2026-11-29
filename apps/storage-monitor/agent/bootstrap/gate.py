@@ -195,8 +195,31 @@ def _read_json(path: Path, cap: int = MAX_JSON_FILE) -> object:
         return {"invalid": True}
 
 
-def lock_held(lock_path: Path, proc_locks: Path = Path("/proc/locks")) -> bool:
+def _mount_device(path: Path, mountinfo: Path) -> Optional[str]:
+    """The superblock device ("MAJ:MIN", decimal) of the mount holding path, from mountinfo."""
+    try:
+        lines = mountinfo.read_text().splitlines()
+    except OSError:
+        return None
+    best, device = -1, None
+    target = os.path.realpath(str(path))
+    for line in lines:
+        fields = line.split()
+        if len(fields) < 5:
+            continue
+        mountpoint = fields[4].replace("\\040", " ")
+        inside = target == mountpoint or target.startswith(mountpoint.rstrip("/") + "/")
+        if inside and len(mountpoint) > best:
+            best, device = len(mountpoint), fields[2]
+    return device
+
+
+def lock_held(lock_path: Path, proc_locks: Path = Path("/proc/locks"),
+              mountinfo: Path = Path("/proc/self/mountinfo")) -> bool:
     """True when /proc/locks lists a lock on the scan lock's inode.
+
+    /proc/locks names the superblock's device, which on a btrfs subvolume (every DSM share,
+    Ark's agent root) differs from the per-subvolume device stat reports, so both are accepted.
 
     The gate never takes the lock itself, so it cannot make a starting run or
     the updater lose it (target-design §3.1).
@@ -206,8 +229,14 @@ def lock_held(lock_path: Path, proc_locks: Path = Path("/proc/locks")) -> bool:
         listing = proc_locks.read_text()
     except OSError:
         return False
-    wanted = "%02x:%02x:%d" % (os.major(st.st_dev), os.minor(st.st_dev), st.st_ino)
-    return any(wanted in line.split() for line in listing.splitlines())
+    devices = {(os.major(st.st_dev), os.minor(st.st_dev))}
+    mount = _mount_device(lock_path, mountinfo)
+    if mount and ":" in mount:
+        major, minor = mount.split(":", 1)
+        if major.isdigit() and minor.isdigit():
+            devices.add((int(major), int(minor)))
+    wanted = {"%02x:%02x:%d" % (major, minor, st.st_ino) for major, minor in devices}
+    return any(not wanted.isdisjoint(line.split()) for line in listing.splitlines())
 
 
 def _pending_requests(paths: Paths) -> List[str]:
