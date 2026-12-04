@@ -1,14 +1,15 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import DashboardHeader from '$lib/components/DashboardHeader.svelte';
-	import { getServersWithOptions, getUsageTimeseries, getUsageUsers } from '$lib/api';
+	import UsageCalendars from '$lib/components/UsageCalendars.svelte';
+	import { getServersWithOptions, getUsageCalendar, getUsageTimeseries, getUsageUsers } from '$lib/api';
 	import { dashboardLayoutWidth } from '$lib/stores/dashboardPrefs';
 	import { themeMode, toggleThemeMode } from '$lib/stores/theme';
 	import type { ServerRecord } from '$lib/types';
 	import {
 		OTHERS, PRESETS, LOW_UTILIZATION, bucketFor, bucketLabel, coverageLabels, daysInclusive, foldSeries,
 		formatEnergy, formatHours, formatPercent, isHeldButIdle, niceMax, presetRange, seoulToday, stackBuckets,
-		type UsageTimeseriesResponse, type UsageUsersResponse
+		type UsageCalendarResponse, type UsageTimeseriesResponse, type UsageUsersResponse
 	} from '$lib/utils/gpuUsage';
 	import '$lib/styles/monitor-dashboard.css';
 	import '$lib/styles/usage.css';
@@ -21,12 +22,16 @@
 	let servers = $state<ServerRecord[]>([]);
 	let users = $state<UsageUsersResponse | null>(null);
 	let series = $state<UsageTimeseriesResponse | null>(null);
+	let calendar = $state<UsageCalendarResponse | null>(null);
+	let calendarSpan = $state<'year' | 'selected'>('year');
+	let calendarError = $state(false);
 	let loading = $state(true);
 	let error = $state('');
 	let hovered = $state<number | null>(null);
 	let plotWidth = $state(900);
 
 	const range = $derived(preset === 'custom' ? { from: customFrom, to: customTo } : presetRange(preset, today));
+	const calendarRange = $derived(calendarSpan === 'year' ? presetRange(365, today) : range);
 	const rangeValid = $derived(Boolean(range.from && range.to && range.from <= range.to));
 	const coveredDays = $derived(users ? users.coverage.reduce((sum, r) => sum + daysInclusive(r.start, r.end), 0) : 0);
 	const stacks = $derived(series ? foldSeries(series.series) : []);
@@ -65,6 +70,26 @@
 		}
 	}
 
+	let calendarController: AbortController | undefined;
+	async function loadCalendar() {
+		calendarController?.abort();
+		const current = new AbortController();
+		calendarController = current;
+		calendarError = false;
+		try {
+			const result = await getUsageCalendar({ ...calendarRange, server_id: serverId }, { signal: current.signal });
+			if (calendarController === current) calendar = result;
+		} catch {
+			if (calendarController === current) calendarError = true;
+		}
+	}
+
+	$effect(() => {
+		if (calendarRange.from > calendarRange.to) return;
+		void calendarRange.from; void calendarRange.to; void serverId;
+		void loadCalendar();
+	});
+
 	$effect(() => {
 		void range.from; void range.to; void serverId;
 		void load();
@@ -72,7 +97,7 @@
 
 	onMount(() => {
 		getServersWithOptions().then((list) => (servers = list)).catch(() => {});
-		return () => controller?.abort();
+		return () => { controller?.abort(); calendarController?.abort(); };
 	});
 </script>
 
@@ -177,6 +202,21 @@
 					<li><i class="usage-legend-nodata"></i>기록 없음</li>
 				</ul>
 			{/if}
+		</section>
+
+		<section class="usage-card" aria-label="사용자별 잔디">
+			<header>
+				<h2>사용자별 잔디</h2>
+				<span class="usage-calendar-span">
+					<span class="usage-presets" role="group" aria-label="잔디 기간">
+						<button class:active={calendarSpan === 'year'} aria-pressed={calendarSpan === 'year'} onclick={() => (calendarSpan = 'year')}>최근 1년</button>
+						<button class:active={calendarSpan === 'selected'} aria-pressed={calendarSpan === 'selected'} onclick={() => (calendarSpan = 'selected')}>선택 기간</button>
+					</span>
+					<span>{calendarRange.from} ~ {calendarRange.to} · 하루 GPU 시간</span>
+				</span>
+			</header>
+			{#if calendarError}<div class="usage-error" role="alert">잔디를 불러오지 못했습니다. <button onclick={() => void loadCalendar()}>다시 시도</button></div>{/if}
+			{#if calendar}<UsageCalendars data={calendar} />{:else if !calendarError}<p class="usage-empty">불러오는 중…</p>{/if}
 		</section>
 
 		{#if users}

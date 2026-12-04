@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 // @ts-ignore Node types are provided by the test runner.
 import test from 'node:test';
 // @ts-expect-error TS5097: native TypeScript tests resolve explicit suffixes.
-import { OTHERS, bucketFor, bucketLabel, coverageLabels, daysInclusive, foldSeries, formatEnergy, formatHours, formatPercent, isHeldButIdle, niceMax, presetRange, seoulToday, stackBuckets } from './gpuUsage.ts';
+import { OTHERS, calendarLayout, expandRanges, heatLevel, bucketFor, bucketLabel, coverageLabels, daysInclusive, foldSeries, formatEnergy, formatHours, formatPercent, isHeldButIdle, niceMax, presetRange, seoulToday, stackBuckets } from './gpuUsage.ts';
 
 test('today follows Asia/Seoul, not UTC', () => {
 	assert.equal(seoulToday(Date.parse('2026-12-03T15:30:00Z')), '2026-12-04');
@@ -80,4 +80,30 @@ test('stacks are bottom-up and uncovered buckets stay empty, not zero', () => {
 	assert.equal(niceMax(0), 1);
 	assert.equal(niceMax(37), 50);
 	assert.equal(niceMax(120), 200);
+});
+
+test('heat levels read relative to a GPU-day', () => {
+	assert.deepEqual([0, 0.5, 3.9, 4, 23.9, 24, 71.9, 72, 190].map(heatLevel), [0, 1, 1, 2, 2, 3, 3, 4, 4]);
+});
+
+test('a year fits 53 Monday-first week columns and Sunday ends the last one', () => {
+	const { from, to } = presetRange(365, '2026-12-04');
+	const { weeks, months } = calendarLayout(from, to);
+	assert.equal(weeks.length, 53);
+	assert.equal(weeks[0].find((cell) => cell)?.day, from);
+	assert.equal(weeks[52].filter((cell) => cell).at(-1)?.day, '2026-12-04');
+	assert.equal(weeks[52][6], null); // 2026-12-04 is a Friday, so Saturday and Sunday are not drawn
+	assert.equal(weeks[0][0], null);
+	assert.equal(weeks[1][0]?.row, 0);
+	assert.deepEqual(months.map((m) => m.label).slice(0, 3), ['12월', '1월', '2월']);
+});
+
+test('a short leading month label yields to the next month', () => {
+	const { months } = calendarLayout('2026-11-29', '2026-12-31');
+	assert.deepEqual(months.map((m) => [m.column, m.label]), [[2, '12월']]);
+});
+
+test('coverage ranges expand to day sets', () => {
+	const days = expandRanges([{ start: '2026-11-30', end: '2026-12-02' }, { start: '2026-12-10', end: '2026-12-10' }]);
+	assert.deepEqual([...days], ['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-10']);
 });
