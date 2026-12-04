@@ -11,12 +11,14 @@ from sqlalchemy import delete
 try:
     from .config import get_settings
     from .database import AsyncSessionLocal, init_db
+    from .gpu_usage import refresh_usage_rollups
     from .live_database import prepare_live_database
     from .models import EventLog
     from .note_expiry import delete_expired_notes
 except ImportError:  # pragma: no cover - direct execution fallback
     from config import get_settings
     from database import AsyncSessionLocal, init_db
+    from gpu_usage import refresh_usage_rollups
     from live_database import prepare_live_database
     from models import EventLog
     from note_expiry import delete_expired_notes
@@ -49,6 +51,25 @@ async def cleanup_expired_notes() -> None:
             logger.info("Expired note cleanup removed %d note(s)", deleted)
     except Exception as exc:
         logger.error("Expired note cleanup failed: %s", exc)
+
+
+USAGE_ROLLUP_INTERVAL_SECONDS = 600
+
+
+async def _usage_rollup_loop() -> None:
+    """Backfill on the first pass, then keep today's usage rollup fresh and prune raw history."""
+    while True:
+        try:
+            settings = get_settings()
+            days = await refresh_usage_rollups(
+                AsyncSessionLocal,
+                retention_days=settings.gpu_metrics_retention_days,
+                nominal_seconds=settings.archive_interval or 60,
+            )
+            logger.debug("GPU usage rollup refreshed %d day(s)", len(days))
+        except Exception as exc:
+            logger.error("GPU usage rollup failed: %s", exc)
+        await asyncio.sleep(USAGE_ROLLUP_INTERVAL_SECONDS)
 
 
 async def _log_cleanup_loop() -> None:
@@ -149,6 +170,7 @@ async def lifespan(app: FastAPI):
 
     log_cleanup_task = asyncio.create_task(_log_cleanup_loop())
     note_cleanup_task = asyncio.create_task(_note_cleanup_loop())
+    usage_rollup_task = asyncio.create_task(_usage_rollup_loop())
 
     yield
 
@@ -161,6 +183,7 @@ async def lifespan(app: FastAPI):
     hardware_monitor.close()
     log_cleanup_task.cancel()
     note_cleanup_task.cancel()
+    usage_rollup_task.cancel()
 
     logger.info("Shutting down — cancelling collector tasks")
     try:
@@ -188,9 +211,9 @@ app.add_middleware(
 )
 
 try:
-    from .routers import hardware, logs, metrics, notes, power_flow, servers, slack  # noqa: E402
+    from .routers import hardware, logs, metrics, notes, power_flow, servers, slack, usage  # noqa: E402
 except ImportError:  # pragma: no cover - direct execution fallback
-    from routers import hardware, logs, metrics, notes, power_flow, servers, slack  # noqa: E402
+    from routers import hardware, logs, metrics, notes, power_flow, servers, slack, usage  # noqa: E402
 
 app.include_router(servers.router)
 app.include_router(notes.router)
@@ -199,6 +222,7 @@ app.include_router(slack.router)
 app.include_router(logs.router)
 app.include_router(hardware.router)
 app.include_router(power_flow.router)
+app.include_router(usage.router)
 
 
 @app.get("/health")

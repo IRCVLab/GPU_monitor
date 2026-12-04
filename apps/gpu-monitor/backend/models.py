@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from sqlalchemy import (
-    Column, Integer, String, Text, DateTime, ForeignKey, Index, JSON, Float, UniqueConstraint, func, text
+    Column, Date, Integer, String, Text, DateTime, ForeignKey, Index, JSON, Float, UniqueConstraint, func, text
 )
 from sqlalchemy.orm import DeclarativeBase, relationship
 
@@ -68,6 +68,32 @@ class GpuMetric(Base):
     server = relationship("Server", back_populates="gpu_metrics")
 
     __table_args__ = (Index("ix_gpu_metrics_collected_at", "collected_at"),)
+
+
+class GpuUsageDaily(Base):
+    """Per-user GPU usage per Asia/Seoul day and server; kept after raw gpu_metrics expire.
+
+    No foreign key on server_id, so a year of history survives deleting a server.
+    """
+    __tablename__ = "gpu_usage_daily"
+
+    day = Column(Date, primary_key=True)              # Asia/Seoul local date
+    server_id = Column(Integer, primary_key=True)
+    username = Column(Text, primary_key=True)         # IDLE_USER for GPUs nobody held
+    gpu_minutes = Column(Float, nullable=False)       # split evenly among users sharing a GPU
+    presence_minutes = Column(Float, nullable=False)  # unshared: every holder counts the whole minute
+    util_minutes = Column(Float, nullable=False)      # utilization% x share x minutes
+    energy_wh = Column(Float, nullable=False)         # power x share x hours
+
+    __table_args__ = (Index("ix_gpu_usage_daily_user_day", "username", "day"),)
+
+
+class GpuUsageDay(Base):
+    """When each day was last rolled up; final once computed after the day ended."""
+    __tablename__ = "gpu_usage_days"
+
+    day = Column(Date, primary_key=True)
+    computed_at = Column(DateTime, nullable=False)    # UTC naive
 
 
 class SlackAlertLog(Base):

@@ -1,5 +1,6 @@
 import type { EventLog, Note, NoteKind, NotePriority, ServerRecord, ServerState } from '$lib/types';
 import { buildNotePayload, type CreateNoteInput } from '$lib/utils/notePayload';
+import type { Bucket, UsageTimeseriesResponse, UsageUsersResponse } from '$lib/utils/gpuUsage';
 
 const BASE = '/api';
 const DEFAULT_TIMEOUT_MS = 15000;
@@ -258,4 +259,24 @@ export async function getLogs(params?: {
 export async function getLogEventTypes(options?: RequestOptions): Promise<string[]> {
 	const res = await fetchWithTimeout(`${BASE}/logs/event-types`, undefined, DEFAULT_TIMEOUT_MS, options);
 	return handleResponse<string[]>(res);
+}
+
+export async function getUsageUsers(
+	params: { from: string; to: string; server_id?: number },
+	options?: RequestOptions
+): Promise<UsageUsersResponse> {
+	const q = new URLSearchParams({ from: params.from, to: params.to });
+	if (params.server_id !== undefined) q.set('server_id', String(params.server_id));
+	const res = await fetchWithTimeout(`${BASE}/usage/users?${q}`, undefined, DEFAULT_TIMEOUT_MS, options);
+	return handleResponse<UsageUsersResponse>(res);
+}
+
+export async function getUsageTimeseries(
+	params: { from: string; to: string; bucket: Bucket; server_id?: number },
+	options?: RequestOptions
+): Promise<UsageTimeseriesResponse> {
+	const q = new URLSearchParams({ from: params.from, to: params.to, bucket: params.bucket });
+	if (params.server_id !== undefined) q.set('server_id', String(params.server_id));
+	const res = await fetchWithTimeout(`${BASE}/usage/timeseries?${q}`, undefined, DEFAULT_TIMEOUT_MS, options);
+	return handleResponse<UsageTimeseriesResponse>(res);
 }

@@ -33,6 +33,7 @@
   {/snippet}
   {#snippet actions()}
    <a class="ops-utility-action ops-suite-link" href="/">GPU</a>
+   <a class="ops-utility-action ops-suite-link" href="/usage">통계</a>
    <a class="ops-utility-action ops-suite-link" href="http://166.104.167.11:505/">Storage</a>
    {#if section === 'overview'}
    <a class="ops-utility-action ops-suite-link" href="/logs">이벤트 로그</a>
