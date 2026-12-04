@@ -130,7 +130,7 @@ html.dark .usage-page { --usage-heat: #34c47c; }
   max-width: 1120px;
 }
 .cal-month { grid-row: 1; font-size: 11px; line-height: 14px; color: var(--ops-muted-fg); white-space: nowrap; overflow: visible; }
-.cal-weekday { grid-column: 1; position: sticky; left: 0; z-index: 1; background: var(--ops-card); align-self: stretch; display: flex; align-items: center; margin-block: calc(var(--cal-gap) / -2); padding-right: 4px; box-shadow: var(--cal-gap) 0 0 var(--ops-card); font-size: 10px; line-height: 1; color: var(--ops-muted-fg); }
+.cal-weekday { grid-column: 1; position: sticky; left: 0; z-index: 1; background: var(--ops-card); align-self: stretch; display: flex; align-items: center; margin-block: calc(var(--cal-gap) / -2); padding-right: 4px; box-shadow: var(--cal-gap) 0 0 var(--ops-card), -18px 0 0 var(--ops-card); font-size: 10px; line-height: 1; color: var(--ops-muted-fg); }
 .usage-page .cal-cell { display: block; box-sizing: border-box; aspect-ratio: 1; border-radius: 2.5px; width: auto; height: auto; }
 .cal-grid .cal-cell { cursor: default; }
 .cal-grid .cal-cell:hover { outline: 1.5px solid var(--ops-fg); outline-offset: 0; }
