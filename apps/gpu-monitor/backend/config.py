@@ -32,7 +32,9 @@ class Settings(BaseSettings):
     # SSH collector
     collect_interval: int = 10   # seconds, real-time polling
     archive_interval: int = 60   # seconds, history save
-    history_days: int = 7        # days to keep history
+    history_days: int = 7        # days to keep network_metrics
+    # Raw 60 s gpu_metrics; days are pruned only after their daily usage rollup is final.
+    gpu_metrics_retention_days: int = Field(default=400, ge=1)
 
     # Development-safe switches. They default to false so production behavior is unchanged.
     hardware_collect_enabled: bool = False

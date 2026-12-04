@@ -495,16 +495,14 @@ class ServerCollector:
             logger.error("Archive failed for %s: %s", self.server.name, exc)
 
     async def _cleanup_history(self) -> None:
-        """Delete gpu_metrics older than history_days."""
+        """Delete network_metrics older than history_days.
+
+        gpu_metrics retention belongs to gpu_usage.prune_raw_metrics, which keeps
+        every day until its usage rollup is final.
+        """
         try:
             cutoff = datetime.utcnow() - timedelta(days=get_settings().history_days)
             async with AsyncSessionLocal() as session:
-                await session.execute(
-                    delete(GpuMetric).where(
-                        GpuMetric.server_id == self.server.id,
-                        GpuMetric.collected_at < cutoff,
-                    )
-                )
                 await session.execute(delete(NetworkMetric).where(NetworkMetric.server_id == self.server.id, NetworkMetric.collected_at < cutoff))
                 await session.commit()
             self._last_cleanup = _utcnow()
