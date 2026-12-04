@@ -60,7 +60,8 @@
 							<span class="cal-month" style:grid-column={month.column + 2}>{month.label}</span>
 						{/each}
 						{#each WEEKDAYS as label, row}
-							{#if label}<span class="cal-weekday" style:grid-row={row + 2}>{label}</span>{/if}
+							<!-- every row gets a label cell, so the sticky column hides all scrolled cells beneath it -->
+							<span class="cal-weekday" style:grid-row={row + 2}>{label}</span>
 						{/each}
 						{#each layout.weeks as week, c}
 							{#each week as cell}
