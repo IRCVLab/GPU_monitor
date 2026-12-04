@@ -2,7 +2,8 @@
 import asyncio
 import logging
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -10,16 +11,18 @@ from sqlalchemy import delete
 
 try:
     from .config import get_settings
-    from .database import AsyncSessionLocal, init_db
+    from .database import AsyncSessionLocal, init_db, preflight_live_database
+    from .event_logger import log_event
     from .gpu_usage import refresh_usage_rollups
-    from .live_database import prepare_live_database
+    from .live_database import list_backups, run_database_maintenance, sqlite_path_from_url
     from .models import EventLog
     from .note_expiry import delete_expired_notes
 except ImportError:  # pragma: no cover - direct execution fallback
     from config import get_settings
-    from database import AsyncSessionLocal, init_db
+    from database import AsyncSessionLocal, init_db, preflight_live_database
+    from event_logger import log_event
     from gpu_usage import refresh_usage_rollups
-    from live_database import prepare_live_database
+    from live_database import list_backups, run_database_maintenance, sqlite_path_from_url
     from models import EventLog
     from note_expiry import delete_expired_notes
 
@@ -86,17 +89,66 @@ async def _note_cleanup_loop() -> None:
         await cleanup_expired_notes()
 
 
+DATABASE_MAINTENANCE_INTERVAL = timedelta(days=1)
+# First run waits out the deploy so its full-file read does not compete with startup traffic.
+DATABASE_MAINTENANCE_STARTUP_DELAY = timedelta(minutes=10)
+
+
+def _backup_dir(settings) -> Path | None:
+    return Path(settings.monitoring_database_backup_dir).expanduser() if settings.monitoring_database_backup_dir else None
+
+
+def database_maintenance_delay(backup_dir: Path | None, now: datetime) -> float:
+    """Seconds until the next daily maintenance, so restarts do not reset the daily cadence."""
+    delay = DATABASE_MAINTENANCE_STARTUP_DELAY
+    daily = [backup for backup in list_backups(backup_dir) if not backup.pre_schema_change] if backup_dir else []
+    if daily:
+        delay = max(delay, daily[-1].created_at + DATABASE_MAINTENANCE_INTERVAL - now)
+    return delay.total_seconds()
+
+
+async def run_database_maintenance_job() -> None:
+    settings = get_settings()
+    path = sqlite_path_from_url(settings.database_url)
+    try:
+        backup = await asyncio.to_thread(
+            run_database_maintenance,
+            path,
+            _backup_dir(settings),
+            settings.monitoring_database_backup_keep,
+        )
+    except Exception as exc:
+        logger.error("Database maintenance failed: %s", exc)
+        await log_event("database_maintenance_failed", "critical", f"Database maintenance failed: {exc}")
+        if not settings.monitoring_disable_slack:
+            try:
+                from .slack_client import notify_database_maintenance_failure
+            except ImportError:  # pragma: no cover - direct execution fallback
+                from slack_client import notify_database_maintenance_failure
+            await notify_database_maintenance_failure(str(exc))
+        return
+    logger.info("Database maintenance passed integrity check; backup=%s", backup)
+
+
+async def _database_maintenance_loop() -> None:
+    delay = database_maintenance_delay(_backup_dir(get_settings()), datetime.now(timezone.utc))
+    while True:
+        await asyncio.sleep(delay)
+        await run_database_maintenance_job()
+        delay = DATABASE_MAINTENANCE_INTERVAL.total_seconds()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
-    if settings.monitoring_expected_server_count > 0:
+    live_database_guarded = settings.monitoring_expected_server_count > 0
+    if live_database_guarded:
         logger.info("Starting up — preflighting live database before schema initialization")
         snapshot = await asyncio.to_thread(
-            prepare_live_database,
+            preflight_live_database,
             settings.database_url,
             settings.monitoring_expected_server_count,
-            settings.monitoring_database_backup_dir or None,
-            settings.monitoring_database_backup_keep,
+            _backup_dir(settings),
         )
         logger.info(
             "Live database preflight passed with %d registered server(s)",
@@ -171,6 +223,7 @@ async def lifespan(app: FastAPI):
     log_cleanup_task = asyncio.create_task(_log_cleanup_loop())
     note_cleanup_task = asyncio.create_task(_note_cleanup_loop())
     usage_rollup_task = asyncio.create_task(_usage_rollup_loop())
+    maintenance_task = asyncio.create_task(_database_maintenance_loop()) if live_database_guarded else None
 
     yield
 
@@ -184,6 +237,8 @@ async def lifespan(app: FastAPI):
     log_cleanup_task.cancel()
     note_cleanup_task.cancel()
     usage_rollup_task.cancel()
+    if maintenance_task is not None:
+        maintenance_task.cancel()
 
     logger.info("Shutting down — cancelling collector tasks")
     try:
