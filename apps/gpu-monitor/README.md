@@ -28,6 +28,36 @@ cd apps/gpu-monitor
 
 These scripts manage tmux sessions and application ports. Do not run them as part of repository verification unless you explicitly intend to inspect or change a local runtime stack.
 
+## GPU usage statistics
+
+The `/usage` page (통계) and the `/api/usage/users` and `/api/usage/timeseries` endpoints report per-user GPU usage from the `gpu_usage_daily` table. The table has one row per Asia/Seoul day, server and user.
+
+### What the numbers mean
+
+- **GPU hours.** Each 60 s sample in `gpu_metrics` covers the time since the previous sample of the same GPU. When k users hold one GPU, each user gets 1/k of that time. The table also keeps the unshared time as `presence_minutes`.
+- **Interval cap.** A gap of more than 5 minutes between samples of one GPU counts as one archive interval (`ARCHIVE_INTERVAL`, 60 s by default). A collector outage therefore never adds usage.
+- **Utilization while held.** This is the average GPU utilization weighted by each user's share of the time. Values below 20% are flagged as 점유 중 유휴 (held but idle).
+- **Energy.** This is GPU power draw multiplied by the user's share and the time. It excludes the rest of the server.
+- **Idle.** Time on GPUs that nobody holds is stored under the reserved user `(idle)`. Linux login names cannot contain parentheses, so this name never matches a real user. Idle time is reported as lab idle GPU hours, never as a user.
+- **No data.** A day without samples has no rows. The page shows such a day as 기록 없음 (no data), not as zero usage. The coverage note lists the date ranges that have rows.
+
+### Rollup and retention
+
+The backend runs the rollup at startup and then every 10 minutes. Each run recomputes every day that is not final, which is normally only today. A day becomes final when it was computed at least 5 minutes after it ended. The first run therefore backfills all of `gpu_metrics`. Reruns produce the same rows.
+
+The same job deletes `gpu_metrics` rows older than `GPU_METRICS_RETENTION_DAYS` (default 400). It never deletes a day whose rollup is not final. The rollups have no retention limit. `HISTORY_DAYS` now applies only to `network_metrics`.
+
+### Importing history from old backups
+
+To add per-minute history from old SQLite databases, run the import once, as a user that can read the backups and write the live database:
+
+```bash
+cd apps/gpu-monitor
+python -m backend.gpu_usage_import --database /var/lib/gpu-monitor/live/gpu_monitor.db OLD.db [MORE.db ...]
+```
+
+The importer detects each file's schema: the old `server_alias` and `gpu_process_metrics` schema, or the current schema. It opens sources read-only and maps servers to the live `servers` table by name. It merges samples that overlap between files and with the live archive, so each sample counts once. Then it rewrites every day that appears in a backup. Rerunning the import produces the same rows. The printed summary lists the imported date ranges and GPU hours per user, and any servers it skipped because no live server has their name.
+
 ## Production release boundary
 
 GPU Live promotion follows the repository contract:
