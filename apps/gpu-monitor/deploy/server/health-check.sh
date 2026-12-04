@@ -11,7 +11,8 @@ case "$#:${1:-}" in
     command_path=$PRODUCTION_PATH
     retries=5
     sleep_seconds=2
-    # Live SQLite integrity verification and backup finish before Uvicorn binds.
+    # A release that changes the Live SQLite schema backs the database up
+    # before Uvicorn binds, which takes about a minute per GB.
     live_backend_listener_retries=61
     ;;
   2:--test-mode)

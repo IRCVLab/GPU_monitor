@@ -74,6 +74,13 @@ MONITORING_DATABASE_BACKUP_DIR=/var/lib/gpu-monitor/live/backups
 MONITORING_DATABASE_BACKUP_KEEP=5
 ```
 
+With `MONITORING_EXPECTED_SERVER_COUNT` above zero, the backend guards the Live database in two places:
+
+- **Startup.** The backend checks that the `servers` table and its `name` column exist and that the server count meets the floor, and counts the notes. It backs up the database only when `init_db` would add a table, a column or an index, and names that backup `gpu-monitor-<UTC time>-pre-schema-change.db`. Startup never deletes a backup.
+- **Daily maintenance.** A background task runs `PRAGMA integrity_check`, takes an online backup named `gpu-monitor-<UTC time>.db`, and rotates the backup directory. The first run starts 24 hours after the newest daily backup, and no sooner than 10 minutes after startup. If the integrity check fails, the task skips the backup and the rotation, logs a `database_maintenance_failed` event, and posts to the Slack log channel.
+
+Rotation keeps the newest `MONITORING_DATABASE_BACKUP_KEEP` backups of both kinds. It also keeps every pre-schema-change backup younger than 30 days. It deletes no file whose name does not match these two patterns.
+
 Before first managed activation, validate a candidate copy made from a disposable online backup of the restored Live SQLite database. Run candidate services on non-production ports with collectors and Slack disabled, verify the nine registered server identities and readable notes, then publish the verified database to the managed Live path.
 
 Documentation-only or Storage-only commits can pass CI without changing the GPU runtime payload. If the candidate artifact has the same GPU release digest as the active release, the puller advances `current-live-sha` and does not restart Live.

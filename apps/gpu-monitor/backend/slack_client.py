@@ -408,3 +408,10 @@ async def notify_connection_alert(
             logger.info("Slack connection alert sent for %s", server_name)
     except Exception as exc:
         logger.error("notify_connection_alert failed for %s: %s", server_name, exc)
+
+
+async def notify_database_maintenance_failure(error: str) -> None:
+    """Alert that the daily integrity check or backup failed. Runs at most once a day."""
+    text = f":rotating_light: *[CRITICAL] GPU monitor database maintenance failed*\n{_escape_mrkdwn(error)}"
+    if not await _post_message(text):
+        logger.warning("Slack database maintenance alert was not delivered")
