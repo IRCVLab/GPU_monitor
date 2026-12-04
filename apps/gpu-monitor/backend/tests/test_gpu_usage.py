@@ -216,6 +216,35 @@ class ApiTests(DbCase):
         self.assertEqual(body['series'], [{'username': 'a', 'gpu_hours': [0.5, 0.5]}])
         self.assertEqual((await self.get('/usage/timeseries', bucket='year')).status_code, 422)
 
+    async def test_calendar_lists_user_days_and_coverage(self):
+        body = (await self.get('/usage/calendar', **{'from': '2026-11-25', 'to': '2026-12-31'})).json()
+        self.assertEqual([u['username'] for u in body['users']], ['b', 'a'])
+        a = body['users'][1]
+        self.assertEqual(a['days'], [['2026-12-01', 0.5, 90.0], ['2026-12-10', 0.5, 50.0]])
+        self.assertEqual((a['gpu_hours'], a['active_days']), (1.0, 2))
+        b = body['users'][0]
+        self.assertEqual(b['days'], [['2026-12-01', 2.5, round((0.5 * 90 + 2 * 10) / 2.5, 1)]])
+        self.assertEqual(body['coverage'], [{'start': '2026-12-01', 'end': '2026-12-01'}, {'start': '2026-12-10', 'end': '2026-12-10'}])
+        self.assertNotIn(IDLE_USER, [u['username'] for u in body['users']])
+
+    async def test_calendar_server_filter_and_idle_only_day_counts_as_covered(self):
+        body = (await self.get('/usage/calendar', **{'from': '2026-12-01', 'to': '2026-12-31', 'server_id': 2})).json()
+        self.assertEqual([(u['username'], u['gpu_hours']) for u in body['users']], [('b', 2.0)])
+        self.assertEqual(body['coverage'], [{'start': '2026-12-01', 'end': '2026-12-01'}])
+        async with self.sessions() as db:
+            await db.execute(insert(GpuUsageDaily), [dict(
+                day=date(2026, 12, 20), server_id=1, username=IDLE_USER,
+                gpu_minutes=60.0, presence_minutes=60.0, util_minutes=0.0, energy_wh=1.0)])
+            await db.commit()
+        body = (await self.get('/usage/calendar', **{'from': '2026-12-15', 'to': '2026-12-31'})).json()
+        self.assertEqual(body['users'], [])
+        self.assertEqual(body['coverage'], [{'start': '2026-12-20', 'end': '2026-12-20'}])
+
+    async def test_calendar_defaults_to_a_year_and_validates_range(self):
+        body = (await self.get('/usage/calendar', **{'to': '2026-12-31'})).json()
+        self.assertEqual((body['start'], body['end']), ('2026-01-01', '2026-12-31'))
+        self.assertEqual((await self.get('/usage/calendar', **{'from': '2026-12-02', 'to': '2026-12-01'})).status_code, 422)
+
 
 if __name__ == "__main__":
     unittest.main()

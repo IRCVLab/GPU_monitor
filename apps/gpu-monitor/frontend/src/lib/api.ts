@@ -1,6 +1,6 @@
 import type { EventLog, Note, NoteKind, NotePriority, ServerRecord, ServerState } from '$lib/types';
 import { buildNotePayload, type CreateNoteInput } from '$lib/utils/notePayload';
-import type { Bucket, UsageTimeseriesResponse, UsageUsersResponse } from '$lib/utils/gpuUsage';
+import type { Bucket, UsageCalendarResponse, UsageTimeseriesResponse, UsageUsersResponse } from '$lib/utils/gpuUsage';
 
 const BASE = '/api';
 const DEFAULT_TIMEOUT_MS = 15000;
@@ -279,4 +279,14 @@ export async function getUsageTimeseries(
 	if (params.server_id !== undefined) q.set('server_id', String(params.server_id));
 	const res = await fetchWithTimeout(`${BASE}/usage/timeseries?${q}`, undefined, DEFAULT_TIMEOUT_MS, options);
 	return handleResponse<UsageTimeseriesResponse>(res);
+}
+
+export async function getUsageCalendar(
+	params: { from: string; to: string; server_id?: number },
+	options?: RequestOptions
+): Promise<UsageCalendarResponse> {
+	const q = new URLSearchParams({ from: params.from, to: params.to });
+	if (params.server_id !== undefined) q.set('server_id', String(params.server_id));
+	const res = await fetchWithTimeout(`${BASE}/usage/calendar?${q}`, undefined, DEFAULT_TIMEOUT_MS, options);
+	return handleResponse<UsageCalendarResponse>(res);
 }

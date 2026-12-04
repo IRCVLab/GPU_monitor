@@ -31,6 +31,16 @@ export type UsageTimeseriesResponse = {
 	idle_gpu_hours: (number | null)[];
 };
 
+export type CalendarDay = [day: string, gpuHours: number, avgUtilization: number | null];
+
+export type UsageCalendarResponse = {
+	start: string;
+	end: string;
+	server_id: number | null;
+	coverage: DayRange[];
+	users: { username: string; gpu_hours: number; active_days: number; days: CalendarDay[] }[];
+};
+
 export type Stack = { username: string; values: (number | null)[] };
 
 export const PRESETS = [
@@ -131,4 +141,51 @@ export function niceMax(value: number): number {
 	if (value <= 0) return 1;
 	const power = 10 ** Math.floor(Math.log10(value));
 	return ([1, 2, 5, 10].find((step) => step * power >= value) ?? 10) * power;
+}
+
+/** Upper bounds (exclusive) of heat levels 1-3 in GPU-hours: a part GPU-day, one GPU-day, three GPU-days. */
+export const HEAT_STEPS = [4, 24, 72] as const;
+export type HeatLevel = 0 | 1 | 2 | 3 | 4;
+
+/** 0 for a recorded day without use, then 1-4 by GPU-hours held that day. */
+export function heatLevel(hours: number): HeatLevel {
+	if (hours <= 0) return 0;
+	const below = HEAT_STEPS.findIndex((limit) => hours < limit);
+	return (below === -1 ? 4 : below + 1) as HeatLevel;
+}
+
+export type CalendarCell = { day: string; row: number };
+export type CalendarLayout = { weeks: (CalendarCell | null)[][]; months: { column: number; label: string }[] };
+
+/** Monday-first week columns covering from..to; cells outside the range are null. */
+export function calendarLayout(from: string, to: string): CalendarLayout {
+	const mondayOffset = (day: string) => (new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7;
+	const first = addDays(from, -mondayOffset(from));
+	const columns = Math.ceil((daysInclusive(first, to)) / 7);
+	const weeks: (CalendarCell | null)[][] = [];
+	const months: { column: number; label: string }[] = [];
+	let shownMonth = '';
+	for (let c = 0; c < columns; c++) {
+		const week = Array.from({ length: 7 }, (_, row) => {
+			const day = addDays(first, c * 7 + row);
+			return day < from || day > to ? null : { day, row };
+		});
+		weeks.push(week);
+		const lead = week.find((cell) => cell !== null);
+		const month = lead?.day.slice(0, 7) ?? '';
+		if (month !== shownMonth) {
+			// A label needs about two columns; a month that starts on the last column of the range would collide.
+			if (months.length && c - months[months.length - 1].column < 3) months.pop();
+			months.push({ column: c, label: `${Number(month.slice(5))}월` });
+			shownMonth = month;
+		}
+	}
+	return { weeks, months };
+}
+
+/** Every day inside the inclusive ranges, for O(1) "was this day recorded" lookups. */
+export function expandRanges(ranges: DayRange[]): Set<string> {
+	const days = new Set<string>();
+	for (const { start, end } of ranges) for (let day = start; day <= end; day = addDays(day, 1)) days.add(day);
+	return days;
 }

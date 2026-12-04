@@ -21,6 +21,7 @@ router = APIRouter(prefix="/usage", tags=["usage"])
 
 MAX_RANGE_DAYS = 3 * 366
 DEFAULT_RANGE_DAYS = 30
+CALENDAR_RANGE_DAYS = 365
 
 
 class DayRange(BaseModel):
@@ -83,9 +84,24 @@ class TimeseriesResponse(BaseModel):
     idle_gpu_hours: list[float | None]
 
 
-def _range(start: Optional[date], end: Optional[date]) -> tuple[date, date]:
+class CalendarUser(BaseModel):
+    username: str
+    gpu_hours: float
+    active_days: int
+    days: list[tuple[date, float, float | None]]   # [day, gpu_hours, avg utilization % while held]; days with data only
+
+
+class CalendarResponse(BaseModel):
+    start: date
+    end: date
+    server_id: int | None
+    coverage: list[DayRange]        # days in range that have data; a day outside is "no record", not zero use
+    users: list[CalendarUser]       # by total GPU-hours, idle excluded
+
+
+def _range(start: Optional[date], end: Optional[date], default_days: int = DEFAULT_RANGE_DAYS) -> tuple[date, date]:
     end = end or local_day(datetime.now(timezone.utc).replace(tzinfo=None))
-    start = start or end - timedelta(days=DEFAULT_RANGE_DAYS - 1)
+    start = start or end - timedelta(days=default_days - 1)
     if start > end:
         raise HTTPException(status_code=422, detail="from must not be after to")
     if (end - start).days + 1 > MAX_RANGE_DAYS:
@@ -227,4 +243,38 @@ async def usage_timeseries(
             for name, values in sorted(minutes.items(), key=lambda item: -sum(item[1]))
         ],
         idle_gpu_hours=series(idle),
+    )
+
+
+@router.get("/calendar", response_model=CalendarResponse)
+async def usage_calendar(
+    start: Optional[date] = Query(None, alias="from"),
+    end: Optional[date] = Query(None, alias="to"),
+    server_id: Optional[int] = None,
+    db: AsyncSession = Depends(get_db),
+):
+    start, end = _range(start, end, CALENDAR_RANGE_DAYS)
+    where = _filters(start, end, server_id)
+    rows = (await db.execute(
+        select(
+            GpuUsageDaily.day, GpuUsageDaily.username,
+            func.sum(GpuUsageDaily.gpu_minutes), func.sum(GpuUsageDaily.util_minutes),
+        ).where(*where).group_by(GpuUsageDaily.day, GpuUsageDaily.username).order_by(GpuUsageDaily.day)
+    )).all()
+
+    days: dict[str, list[tuple[date, float, float | None]]] = defaultdict(list)
+    totals: dict[str, float] = defaultdict(float)
+    covered = set()
+    for day, username, gpu, util in rows:
+        covered.add(day)
+        if username == IDLE_USER:
+            continue
+        totals[username] += gpu
+        days[username].append((day, _hours(gpu), round(util / gpu, 1) if gpu else None))
+    return CalendarResponse(
+        start=start, end=end, server_id=server_id, coverage=_ranges(covered),
+        users=[
+            CalendarUser(username=name, gpu_hours=_hours(total), active_days=len(days[name]), days=days[name])
+            for name, total in sorted(totals.items(), key=lambda item: (-item[1], item[0]))
+        ],
     )

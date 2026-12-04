@@ -105,3 +105,59 @@ html.dark .usage-page {
   .usage-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .usage-shell { padding-inline: 16px; }
 }
+
+/* Per-user calendar heatmaps. One scroller holds every user so they pan together; headers stay put. */
+.usage-page {
+  --usage-heat: #1f9d63;
+  --cal-gap: 3px;
+}
+html.dark .usage-page { --usage-heat: #34c47c; }
+
+.cal-scroll { overflow-x: auto; padding: 4px 18px 0; overscroll-behavior-x: contain; }
+.cal-stack { width: 100%; min-width: max-content; display: flex; flex-direction: column; gap: 18px; padding-block: 10px; }
+.cal-user { display: flex; flex-direction: column; gap: 6px; }
+.cal-head { position: sticky; left: 0; width: max-content; max-width: calc(100vw - 72px); display: flex; align-items: baseline; gap: 4px 14px; font-size: 13px; }
+.cal-head strong { font-weight: 600; font-size: 14px; }
+.cal-head span { color: var(--ops-muted-fg); font-variant-numeric: tabular-nums; }
+.cal-head small { font-size: 11px; margin-left: 2px; }
+
+.cal-grid {
+  display: grid;
+  grid-template-columns: 22px repeat(var(--cols), minmax(11px, 1fr));
+  grid-template-rows: 14px repeat(7, auto);
+  gap: var(--cal-gap);
+  min-width: calc(22px + var(--cols) * (11px + var(--cal-gap)));
+  max-width: 1120px;
+}
+.cal-month { grid-row: 1; font-size: 11px; line-height: 14px; color: var(--ops-muted-fg); white-space: nowrap; overflow: visible; }
+.cal-weekday { grid-column: 1; position: sticky; left: 0; z-index: 1; background: var(--ops-card); align-self: stretch; display: flex; align-items: center; margin-block: calc(var(--cal-gap) / -2); padding-right: 4px; box-shadow: var(--cal-gap) 0 0 var(--ops-card); font-size: 10px; line-height: 1; color: var(--ops-muted-fg); }
+.usage-page .cal-cell { display: block; box-sizing: border-box; aspect-ratio: 1; border-radius: 2.5px; width: auto; height: auto; }
+.cal-grid .cal-cell { cursor: default; }
+.cal-grid .cal-cell:hover { outline: 1.5px solid var(--ops-fg); outline-offset: 0; }
+.cal-cell.lv-0 { background: color-mix(in srgb, var(--ops-muted-fg) 15%, var(--ops-card)); }
+.cal-cell.lv-1 { background: color-mix(in srgb, var(--usage-heat) 28%, var(--ops-card)); }
+.cal-cell.lv-2 { background: color-mix(in srgb, var(--usage-heat) 52%, var(--ops-card)); }
+.cal-cell.lv-3 { background: color-mix(in srgb, var(--usage-heat) 76%, var(--ops-card)); }
+.cal-cell.lv-4 { background: var(--usage-heat); }
+.cal-cell.nodata {
+  border: 1px dashed color-mix(in srgb, var(--ops-muted-fg) 40%, transparent);
+  background: repeating-linear-gradient(45deg, transparent 0 2px, color-mix(in srgb, var(--ops-muted-fg) 30%, transparent) 2px 3px);
+}
+.cal-legend .cal-cell { width: 11px; height: 11px; aspect-ratio: auto; }
+.cal-legend li { gap: 3px; }
+.cal-legend li:first-child { gap: 4px; }
+.cal-legend .cal-cell + .cal-cell { margin-left: 0; }
+.cal-legend-note { color: var(--ops-muted-fg); }
+.cal-more { align-self: flex-start; margin: 10px 18px 0; min-height: 32px; padding: 0 14px; border: 1px solid var(--ops-border); border-radius: 8px; background: none; color: var(--ops-fg); font-size: 13px; font-weight: 600; cursor: pointer; }
+.cal-more:hover { background: color-mix(in srgb, var(--ops-muted-fg) 12%, transparent); }
+.cal-tooltip { position: fixed; transform: translate(-50%, calc(-100% - 8px)); z-index: 20; padding: 7px 10px; border: 1px solid var(--ops-border); border-radius: 8px; background: var(--ops-popover, var(--ops-card)); box-shadow: 0 6px 18px rgb(0 0 0 / 0.18); display: flex; flex-direction: column; gap: 2px; font-size: 12px; white-space: nowrap; pointer-events: none; }
+.cal-tooltip strong { font-weight: 600; }
+.cal-tooltip span { color: var(--ops-muted-fg); font-variant-numeric: tabular-nums; }
+
+@media (max-width: 900px) {
+  .cal-scroll { padding-inline: 12px; }
+  .cal-more { margin-inline: 12px; }
+}
+.usage-calendar-span { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.usage-card .usage-presets { padding: 2px; }
+.usage-card .usage-presets button { min-height: 26px; padding: 0 10px; font-size: 12px; }
